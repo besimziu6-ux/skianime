@@ -184,7 +184,7 @@ class AniHqProvider(private val client: OkHttpClient) {
             }
             val id = post?.optInt("id", 0) ?: 0
             if (id > 0) {
-                val classes = post.optJSONArray("class_list")
+                val classes = post?.optJSONArray("class_list")
                 val classList = buildSet {
                     if (classes != null) {
                         for (index in 0 until classes.length()) add(classes.optString(index))
