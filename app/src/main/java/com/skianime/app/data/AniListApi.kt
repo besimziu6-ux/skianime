@@ -1,0 +1,250 @@
+package com.skianime.app.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.Calendar
+
+class AniListApi(
+    private val client: OkHttpClient,
+    private val settings: SettingsStore
+) {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    suspend fun seasonal(page: Int = 1): List<Anime> = withContext(Dispatchers.IO) {
+        val (season, year) = currentSeason()
+        requestPage(
+            SEASONAL_QUERY,
+            buildJsonObject {
+                put("season", season)
+                put("seasonYear", year)
+                put("page", page)
+            }
+        )
+    }
+
+    suspend fun search(text: String, page: Int = 1): List<Anime> = withContext(Dispatchers.IO) {
+        requestPage(
+            SEARCH_QUERY,
+            buildJsonObject {
+                put("search", text)
+                put("page", page)
+            }
+        )
+    }
+
+    suspend fun media(id: Int): Anime = withContext(Dispatchers.IO) {
+        val body = buildJsonObject {
+            put("query", MEDIA_QUERY)
+            put("variables", buildJsonObject { put("id", id) })
+        }
+        val media = post(body).data?.media ?: throw IOException("Anime not found")
+        media.toAnime()
+    }
+
+    suspend fun saveEntry(mediaId: Int, status: TrackStatus, progress: Int) =
+        withContext(Dispatchers.IO) {
+            val body = buildJsonObject {
+                put("query", SAVE_ENTRY_QUERY)
+                put("variables", buildJsonObject {
+                    put("mediaId", mediaId)
+                    put("status", status.anilist)
+                    put("progress", progress)
+                })
+            }
+            post(body)
+            Unit
+        }
+
+    suspend fun viewerName(): String = withContext(Dispatchers.IO) {
+        val body = buildJsonObject { put("query", VIEWER_QUERY) }
+        post(body).data?.viewer?.name ?: "AniList user"
+    }
+
+    private fun requestPage(query: String, variables: JsonObject): List<Anime> {
+        val body = buildJsonObject {
+            put("query", query)
+            put("variables", variables)
+        }
+        return post(body).data?.page?.media.orEmpty().map { it.toAnime() }
+    }
+
+    private fun post(payload: JsonObject): AniListResponse {
+        val token = settings.anilistToken.value
+        val request = Request.Builder()
+            .url(ENDPOINT)
+            .post(payload.toString().toRequestBody(JSON_TYPE))
+            .header("Accept", "application/json")
+            .apply { if (token.isNotBlank()) header("Authorization", "Bearer $token") }
+            .build()
+
+        client.newCall(request).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw IOException("AniList ${response.code}: ${text.take(200)}")
+            }
+            val parsed = json.decodeFromString<AniListResponse>(text)
+            val error = parsed.errors?.firstOrNull()?.message
+            if (error != null) throw IOException(error)
+            return parsed
+        }
+    }
+
+    private fun currentSeason(): Pair<String, Int> {
+        val calendar = Calendar.getInstance()
+        val month = calendar.get(Calendar.MONTH) + 1
+        val season = when (month) {
+            in 1..3 -> "WINTER"
+            in 4..6 -> "SPRING"
+            in 7..9 -> "SUMMER"
+            else -> "FALL"
+        }
+        return season to calendar.get(Calendar.YEAR)
+    }
+
+    private companion object {
+        const val ENDPOINT = "https://graphql.anilist.co"
+        val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
+
+        const val MEDIA_FIELDS = """
+            id
+            idMal
+            title { romaji english native }
+            coverImage { large extraLarge }
+            bannerImage
+            description(asHtml: false)
+            episodes
+            averageScore
+            genres
+            seasonYear
+            format
+            status
+        """
+
+        const val SEASONAL_QUERY = """
+            query (${'$'}season: MediaSeason, ${'$'}seasonYear: Int, ${'$'}page: Int) {
+              Page(page: ${'$'}page, perPage: 24) {
+                media(season: ${'$'}season, seasonYear: ${'$'}seasonYear, type: ANIME, sort: POPULARITY_DESC) {
+                  $MEDIA_FIELDS
+                }
+              }
+            }
+        """
+
+        const val SEARCH_QUERY = """
+            query (${'$'}search: String, ${'$'}page: Int) {
+              Page(page: ${'$'}page, perPage: 24) {
+                media(search: ${'$'}search, type: ANIME, sort: SEARCH_MATCH) {
+                  $MEDIA_FIELDS
+                }
+              }
+            }
+        """
+
+        const val MEDIA_QUERY = """
+            query (${'$'}id: Int) {
+              Media(id: ${'$'}id, type: ANIME) {
+                $MEDIA_FIELDS
+              }
+            }
+        """
+
+        const val VIEWER_QUERY = """
+            query { Viewer { name } }
+        """
+
+        const val SAVE_ENTRY_QUERY = """
+            mutation (${'$'}mediaId: Int, ${'$'}status: MediaListStatus, ${'$'}progress: Int) {
+              SaveMediaListEntry(mediaId: ${'$'}mediaId, status: ${'$'}status, progress: ${'$'}progress) {
+                id
+                status
+                progress
+              }
+            }
+        """
+    }
+}
+
+@Serializable
+private data class AniListResponse(
+    val data: AniListData? = null,
+    val errors: List<AniListError>? = null
+)
+
+@Serializable
+private data class AniListError(val message: String? = null)
+
+@Serializable
+private data class AniListData(
+    @SerialName("Page") val page: AniListPage? = null,
+    @SerialName("Media") val media: AniListMedia? = null,
+    @SerialName("Viewer") val viewer: AniListViewer? = null
+)
+
+@Serializable
+private data class AniListViewer(val name: String? = null)
+
+@Serializable
+private data class AniListPage(
+    val media: List<AniListMedia> = emptyList()
+)
+
+@Serializable
+private data class AniListMedia(
+    val id: Int,
+    val idMal: Int? = null,
+    val title: AniListTitle = AniListTitle(),
+    val coverImage: AniListCover? = null,
+    val bannerImage: String? = null,
+    val description: String? = null,
+    val episodes: Int? = null,
+    val averageScore: Int? = null,
+    val genres: List<String> = emptyList(),
+    val seasonYear: Int? = null,
+    val format: String? = null,
+    val status: String? = null
+)
+
+@Serializable
+private data class AniListTitle(
+    val romaji: String? = null,
+    val english: String? = null,
+    val native: String? = null
+)
+
+@Serializable
+private data class AniListCover(
+    val large: String? = null,
+    val extraLarge: String? = null
+)
+
+private fun AniListMedia.toAnime(): Anime = Anime(
+    id = id,
+    idMal = idMal,
+    titleRomaji = title.romaji.orEmpty(),
+    titleEnglish = title.english,
+    titleNative = title.native,
+    cover = coverImage?.extraLarge ?: coverImage?.large,
+    banner = bannerImage,
+    description = description
+        ?.replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
+        ?.replace(Regex("<[^>]+>"), "")
+        ?.trim(),
+    episodes = episodes,
+    score = averageScore,
+    genres = genres,
+    seasonYear = seasonYear,
+    format = format,
+    status = status
+)

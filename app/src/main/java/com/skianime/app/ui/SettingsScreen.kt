@@ -1,0 +1,179 @@
+package com.skianime.app.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.skianime.app.AppContainer
+import com.skianime.app.data.TrackService
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(container: AppContainer) {
+    val savedAniList by container.settings.anilistToken.collectAsStateWithLifecycle()
+    val savedMal by container.settings.malToken.collectAsStateWithLifecycle()
+    val anilistUser by container.settings.anilistUser.collectAsStateWithLifecycle()
+    val malUser by container.settings.malUser.collectAsStateWithLifecycle()
+
+    var anilistInput by remember(savedAniList) { mutableStateOf(savedAniList) }
+    var malInput by remember(savedMal) { mutableStateOf(savedMal) }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val uriHandler = LocalUriHandler.current
+
+    Scaffold(
+        topBar = { TopAppBar(title = { Text("Settings") }) }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("Accounts", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Tokens are stored on this device only. The app has no backend and ships no credentials.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            OutlinedTextField(
+                value = anilistInput,
+                onValueChange = { anilistInput = it },
+                label = { Text("AniList access token") },
+                supportingText = {
+                    if (anilistUser.isNotBlank()) Text("Connected as $anilistUser")
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            OutlinedTextField(
+                value = malInput,
+                onValueChange = { malInput = it },
+                label = { Text("MyAnimeList access token") },
+                supportingText = {
+                    if (malUser.isNotBlank()) Text("Connected as $malUser")
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Button(
+                onClick = {
+                    container.settings.setAnilistToken(anilistInput.trim())
+                    container.settings.setMalToken(malInput.trim())
+                    scope.launch {
+                        busy = true
+                        val lines = mutableListOf<String>()
+
+                        if (anilistInput.isNotBlank()) {
+                            runCatching { container.repo.validate(TrackService.ANILIST) }
+                                .onSuccess {
+                                    container.settings.setAnilistUser(it)
+                                    lines += "AniList connected as $it"
+                                }
+                                .onFailure { lines += "AniList: ${it.message}" }
+                        } else {
+                            container.settings.setAnilistUser("")
+                        }
+
+                        if (malInput.isNotBlank()) {
+                            runCatching { container.repo.validate(TrackService.MAL) }
+                                .onSuccess {
+                                    container.settings.setMalUser(it)
+                                    lines += "MAL connected as $it"
+                                }
+                                .onFailure { lines += "MAL: ${it.message}" }
+                        } else {
+                            container.settings.setMalUser("")
+                        }
+
+                        status = lines.joinToString("\n").ifBlank { "Nothing to check" }
+                        busy = false
+                    }
+                },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (busy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(if (busy) "Checking" else "Save tokens")
+            }
+
+            status?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+
+            Text("How to get tokens", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "AniList: open the developer settings, create a client, complete the OAuth flow, then paste the access token here.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            TextButton(onClick = { uriHandler.openUri("https://anilist.co/settings/developer") }) {
+                Text("Open AniList developer settings")
+            }
+
+            Text(
+                "MyAnimeList: create an app at myanimelist.net/apiconfig, complete the OAuth flow, then paste the access token. Tokens expire after about a month.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            TextButton(onClick = { uriHandler.openUri("https://myanimelist.net/apiconfig") }) {
+                Text("Open MAL API settings")
+            }
+
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+
+            Text("Playback", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Streams are resolved on device from AniZone. If playback fails, the provider may have changed its markup.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}

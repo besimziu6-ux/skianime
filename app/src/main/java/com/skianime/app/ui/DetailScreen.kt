@@ -1,0 +1,421 @@
+package com.skianime.app.ui
+
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import com.skianime.app.AppContainer
+import com.skianime.app.data.Anime
+import com.skianime.app.data.Episode
+import com.skianime.app.data.TrackService
+import com.skianime.app.data.TrackStatus
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DetailScreen(
+    container: AppContainer,
+    animeId: Int,
+    onBack: () -> Unit,
+    onPlay: (Anime, Int) -> Unit
+) {
+    var anime by remember { mutableStateOf<Anime?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var episodes by remember { mutableStateOf<List<Episode>>(emptyList()) }
+    var epLoading by remember { mutableStateOf(false) }
+    var epError by remember { mutableStateOf<String?>(null) }
+    var showTrack by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val anilistToken by container.settings.anilistToken.collectAsStateWithLifecycle()
+    val malToken by container.settings.malToken.collectAsStateWithLifecycle()
+
+    LaunchedEffect(animeId, attempt) {
+        loading = true
+        error = null
+        runCatching { container.repo.anime(animeId) }
+            .onSuccess {
+                anime = it
+                loading = false
+            }
+            .onFailure {
+                error = it.message ?: "Could not load anime"
+                loading = false
+            }
+    }
+
+    LaunchedEffect(anime?.id, attempt) {
+        val current = anime ?: return@LaunchedEffect
+        epLoading = true
+        epError = null
+        runCatching { container.repo.episodes(current) }
+            .onSuccess {
+                episodes = it
+                epLoading = false
+            }
+            .onFailure {
+                epError = it.message ?: "No episodes found"
+                epLoading = false
+            }
+    }
+
+    val current = anime
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = current?.displayTitle.orEmpty(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    if (current != null) {
+                        TextButton(onClick = { showTrack = true }) { Text("Track") }
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Box(Modifier.padding(padding)) {
+            when {
+                loading -> LoadingBox()
+                error != null -> ErrorBox(error!!, onRetry = { attempt++ })
+                current != null -> DetailContent(
+                    anime = current,
+                    episodes = episodes,
+                    epLoading = epLoading,
+                    epError = epError,
+                    onPlay = { episode -> onPlay(current, episode) },
+                    onTrack = { showTrack = true }
+                )
+            }
+        }
+    }
+
+    if (showTrack && current != null) {
+        TrackDialog(
+            hasAniList = anilistToken.isNotBlank(),
+            hasMal = malToken.isNotBlank(),
+            onDismiss = { showTrack = false },
+            onConfirm = { service, status ->
+                showTrack = false
+                scope.launch {
+                    runCatching { container.repo.track(current, service, status) }
+                        .onSuccess {
+                            Toast.makeText(
+                                context,
+                                "Saved to ${service.label}",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        .onFailure {
+                            Toast.makeText(
+                                context,
+                                it.message ?: "Could not save",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun DetailContent(
+    anime: Anime,
+    episodes: List<Episode>,
+    epLoading: Boolean,
+    epError: String?,
+    onPlay: (Int) -> Unit,
+    onTrack: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 24.dp)
+    ) {
+        item { DetailHeader(anime) }
+
+        item {
+            Text(
+                text = anime.description ?: "No description yet.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+        }
+
+        item {
+            Row(
+                modifier = Modifier.padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = { onPlay(episodes.firstOrNull()?.number ?: 1) },
+                    enabled = episodes.isNotEmpty()
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Play")
+                }
+                OutlinedButton(onClick = onTrack) { Text("Add to list") }
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Episodes",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f)
+                )
+                if (epLoading) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                }
+            }
+        }
+
+        if (epError != null) {
+            item {
+                Text(
+                    text = epError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+        }
+
+        items(episodes, key = { it.number }) { episode ->
+            Column(Modifier.clickable { onPlay(episode.number) }) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text("Episode ${episode.number}", Modifier.weight(1f))
+                    if (anime.episodes != null) {
+                        Text(
+                            "${episode.number} / ${anime.episodes}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailHeader(anime: Anime) {
+    Row(
+        modifier = Modifier.padding(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Card(
+            modifier = Modifier.width(132.dp),
+            shape = MaterialTheme.shapes.medium
+        ) {
+            AsyncImage(
+                model = anime.cover,
+                contentDescription = anime.displayTitle,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(2f / 3f)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            )
+        }
+
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = anime.displayTitle,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(6.dp))
+
+            val meta = listOfNotNull(
+                anime.seasonYear?.toString(),
+                anime.format?.replace('_', ' '),
+                anime.episodes?.let { "$it episodes" },
+                anime.score?.let { "$it%" }
+            ).joinToString(" · ")
+            if (meta.isNotBlank()) {
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (anime.genres.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = anime.genres.take(3).joinToString(" · "),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            if (!anime.status.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = anime.status.lowercase().replace('_', ' ')
+                        .replaceFirstChar { it.uppercase() },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackDialog(
+    hasAniList: Boolean,
+    hasMal: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (TrackService, TrackStatus) -> Unit
+) {
+    var service by remember {
+        mutableStateOf(if (hasAniList) TrackService.ANILIST else TrackService.MAL)
+    }
+    var status by remember { mutableStateOf(TrackStatus.WATCHING) }
+    var menuOpen by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add to list") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Service", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = service == TrackService.ANILIST,
+                        onClick = { service = TrackService.ANILIST },
+                        enabled = hasAniList,
+                        label = { Text("AniList") }
+                    )
+                    FilterChip(
+                        selected = service == TrackService.MAL,
+                        onClick = { service = TrackService.MAL },
+                        enabled = hasMal,
+                        label = { Text("MAL") }
+                    )
+                }
+                if (!hasAniList && !hasMal) {
+                    Text(
+                        "Add a token in Settings first.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
+                Text("Status", style = MaterialTheme.typography.labelLarge)
+                Box {
+                    OutlinedButton(onClick = { menuOpen = true }) { Text(status.label) }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        TrackStatus.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option.label) },
+                                onClick = {
+                                    status = option
+                                    menuOpen = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(service, status) },
+                enabled = hasAniList || hasMal
+            ) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
