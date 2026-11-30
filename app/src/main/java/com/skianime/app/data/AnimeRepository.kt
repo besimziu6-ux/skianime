@@ -13,6 +13,11 @@ class AnimeRepository(
 
     suspend fun trending(): List<Anime> = anilist.trending()
 
+    suspend fun catalog(page: Int): List<Anime> = anilist.catalog(page)
+
+    suspend fun schedule(start: Long, end: Long): List<AiringEntry> =
+        anilist.schedule(start, end)
+
     suspend fun search(text: String): List<Anime> = anilist.search(text)
 
     suspend fun anime(id: Int): Anime = anilist.media(id)

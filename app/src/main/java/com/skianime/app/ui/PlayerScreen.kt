@@ -9,6 +9,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.annotation.OptIn
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
@@ -27,12 +32,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -44,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -64,6 +68,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.SingleSampleMediaSource
 import androidx.media3.ui.PlayerView
 import com.skianime.app.AppContainer
 import com.skianime.app.data.Anime
@@ -147,37 +153,60 @@ fun PlayerScreen(
             }
         }
 
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = Color.White
-                )
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = anime?.displayTitle.orEmpty(),
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleSmall
-                )
-                Text(
-                    text = "Episode $episode",
-                    color = Color.White.copy(alpha = 0.7f),
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            if (subtitles.isNotEmpty() && sources?.kind == PlaybackKind.HLS) {
-                TextButton(onClick = { showSubtitleSheet = true }) {
-                    Text("CC", color = Color.White)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(110.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent)
+                        )
+                    )
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    onClick = onBack,
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = Color.White,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = anime?.displayTitle.orEmpty(),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = "Episode $episode",
+                        color = Color.White.copy(alpha = 0.7f),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                if (subtitles.isNotEmpty() && sources?.kind == PlaybackKind.HLS) {
+                    SubtitleButton(
+                        selected = selectedSubtitle,
+                        onClick = { showSubtitleSheet = true }
+                    )
                 }
             }
         }
@@ -193,6 +222,38 @@ fun PlayerScreen(
             },
             onDismiss = { showSubtitleSheet = false }
         )
+    }
+}
+
+@Composable
+private fun SubtitleButton(selected: Subtitle?, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = Color.Black.copy(alpha = 0.45f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "CC",
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge
+            )
+            if (selected != null) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = selected.label.ifBlank { selected.language },
+                    color = Color.White.copy(alpha = 0.75f),
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 120.dp)
+                )
+            }
+        }
     }
 }
 
@@ -276,9 +337,18 @@ private fun VideoPlayer(
             .setSubtitleConfigurations(subtitleConfigs)
             .build()
 
-        exoPlayer.setMediaSource(
-            HlsMediaSource.Factory(dataSourceFactory).createMediaSource(item)
-        )
+        val hls = HlsMediaSource.Factory(dataSourceFactory).createMediaSource(item)
+        val subtitleSources = subtitleConfigs.map { config ->
+            SingleSampleMediaSource.Factory(dataSourceFactory)
+                .createMediaSource(config, C.TIME_UNSET)
+        }
+        val mediaSource = if (subtitleSources.isEmpty()) {
+            hls
+        } else {
+            MergingMediaSource(hls, *subtitleSources.toTypedArray())
+        }
+
+        exoPlayer.setMediaSource(mediaSource)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
     }
@@ -318,7 +388,10 @@ private fun applySubtitleSelection(
     val id = "sub-${subtitles.indexOf(selected)}"
     val group = player.currentTracks.groups.firstOrNull { candidate ->
         candidate.type == C.TRACK_TYPE_TEXT &&
-            (0 until candidate.length).any { candidate.getTrackFormat(it).id == id }
+            (0 until candidate.length).any { index ->
+                val format = candidate.getTrackFormat(index)
+                format.id == id || format.label == selected.label
+            }
     }
 
     if (group != null) {
@@ -352,11 +425,17 @@ private fun SubtitleSheet(
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
             )
-            SubtitleRow("Off", selected == null) { onSelect(null) }
+            SubtitleRow("Off", detail = "No captions", selected = selected == null) {
+                onSelect(null)
+            }
             subtitles.forEach { subtitle ->
+                val label = subtitle.label.ifBlank { subtitle.language }
+                val detail = subtitle.language
+                    .takeIf { it.isNotBlank() && !label.contains(it, ignoreCase = true) }
                 SubtitleRow(
-                    label = subtitle.label.ifBlank { subtitle.language },
-                    isSelected = selected == subtitle
+                    label = label,
+                    detail = detail,
+                    selected = selected == subtitle
                 ) { onSelect(subtitle) }
             }
         }
@@ -365,24 +444,41 @@ private fun SubtitleSheet(
 
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SubtitleRow(label: String, isSelected: Boolean, onClick: () -> Unit) {
+private fun SubtitleRow(
+    label: String,
+    selected: Boolean,
+    detail: String? = null,
+    onClick: () -> Unit
+) {
     Surface(
         onClick = onClick,
-        color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer
         else Color.Transparent,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.weight(1f)
-            )
-            if (isSelected) {
-                Icon(Icons.Default.Check, contentDescription = null)
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyLarge
+                )
+                if (detail != null) {
+                    Text(
+                        text = detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            if (selected) {
+                Icon(
+                    Icons.Default.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
             }
         }
     }

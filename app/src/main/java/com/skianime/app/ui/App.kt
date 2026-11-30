@@ -3,6 +3,8 @@ package com.skianime.app.ui
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -33,6 +35,8 @@ private data class TopLevelDestination(
 
 private val destinations = listOf(
     TopLevelDestination("home", "Home", Icons.Default.Home),
+    TopLevelDestination("catalog", "Catalogue", Icons.AutoMirrored.Filled.List),
+    TopLevelDestination("calendar", "Calendar", Icons.Default.DateRange),
     TopLevelDestination("search", "Search", Icons.Default.Search),
     TopLevelDestination("settings", "Settings", Icons.Default.Settings)
 )
@@ -82,6 +86,14 @@ fun SkianimeRoot(container: AppContainer, initialAnimeId: Int = 0) {
         ) {
             composable("home") {
                 HomeScreen(container, onOpen = { navController.navigate("detail/$it") })
+            }
+
+            composable("catalog") {
+                CatalogScreen(container, onOpen = { navController.navigate("detail/$it") })
+            }
+
+            composable("calendar") {
+                CalendarScreen(container, onOpen = { navController.navigate("detail/$it") })
             }
 
             composable("search") {

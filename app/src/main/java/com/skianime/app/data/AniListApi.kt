@@ -48,6 +48,29 @@ class AniListApi(
         requestPage(TRENDING_QUERY, buildJsonObject { })
     }
 
+    suspend fun catalog(page: Int): List<Anime> = withContext(Dispatchers.IO) {
+        requestPage(CATALOG_QUERY, buildJsonObject { put("page", page) })
+    }
+
+    suspend fun schedule(start: Long, end: Long): List<AiringEntry> =
+        withContext(Dispatchers.IO) {
+            val body = buildJsonObject {
+                put("query", SCHEDULE_QUERY)
+                put("variables", buildJsonObject {
+                    put("start", start)
+                    put("end", end)
+                })
+            }
+            post(body).data?.page?.airingSchedules.orEmpty().mapNotNull { entry ->
+                val media = entry.media ?: return@mapNotNull null
+                AiringEntry(
+                    airingAt = entry.airingAt,
+                    episode = entry.episode,
+                    anime = media.toAnime()
+                )
+            }
+        }
+
     suspend fun media(id: Int): Anime = withContext(Dispatchers.IO) {
         val body = buildJsonObject {
             put("query", MEDIA_QUERY)
@@ -192,6 +215,34 @@ class AniListApi(
             }
         """
 
+        const val CATALOG_QUERY = """
+            query (${'$'}page: Int) {
+              Page(page: ${'$'}page, perPage: 30) {
+                media(type: ANIME, sort: POPULARITY_DESC) {
+                  $MEDIA_FIELDS
+                }
+              }
+            }
+        """
+
+        const val SCHEDULE_QUERY = """
+            query (${'$'}start: Int, ${'$'}end: Int) {
+              Page(page: 1, perPage: 50) {
+                airingSchedules(
+                  airingAt_greater: ${'$'}start,
+                  airingAt_lesser: ${'$'}end,
+                  sort: TIME
+                ) {
+                  airingAt
+                  episode
+                  media {
+                    $MEDIA_FIELDS
+                  }
+                }
+              }
+            }
+        """
+
         const val MEDIA_QUERY = """
             query (${'$'}id: Int) {
               Media(id: ${'$'}id, type: ANIME) {
@@ -259,7 +310,15 @@ private data class AniListViewer(val id: Int? = null, val name: String? = null)
 @Serializable
 private data class AniListPage(
     val media: List<AniListMedia> = emptyList(),
-    val mediaList: List<AniListMediaList> = emptyList()
+    val mediaList: List<AniListMediaList> = emptyList(),
+    val airingSchedules: List<AniListAiringSchedule> = emptyList()
+)
+
+@Serializable
+private data class AniListAiringSchedule(
+    val airingAt: Long = 0,
+    val episode: Int = 0,
+    val media: AniListMedia? = null
 )
 
 @Serializable
