@@ -1,5 +1,9 @@
 package com.skianime.app.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -13,20 +17,28 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,13 +46,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -62,8 +81,13 @@ fun PlayerScreen(
 ) {
     var anime by remember { mutableStateOf<Anime?>(null) }
     var sources by remember { mutableStateOf<EpisodeSources?>(null) }
+    var subtitles by remember { mutableStateOf<List<Subtitle>>(emptyList()) }
+    var selectedSubtitle by remember { mutableStateOf<Subtitle?>(null) }
+    var showSubtitleSheet by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+
+    PlayerWindowEffects()
 
     LaunchedEffect(animeId, episode) {
         loading = true
@@ -74,6 +98,12 @@ fun PlayerScreen(
             container.repo.sources(media, episode)
         }.onSuccess {
             sources = it
+            subtitles = it.subtitles
+            selectedSubtitle = it.subtitles.firstOrNull { subtitle -> subtitle.isDefault }
+                ?: it.subtitles.firstOrNull { subtitle ->
+                    subtitle.language.startsWith("en", ignoreCase = true)
+                }
+                ?: it.subtitles.firstOrNull()
             loading = false
         }.onFailure {
             error = it.message ?: "Could not load stream"
@@ -104,10 +134,15 @@ fun PlayerScreen(
             }
 
             sources != null -> {
-                if (sources!!.kind == PlaybackKind.EMBED) {
-                    EmbedPlayer(sources!!, Modifier.fillMaxSize())
+                val current = sources!!
+                if (current.kind == PlaybackKind.EMBED) {
+                    EmbedPlayer(current, Modifier.fillMaxSize())
                 } else {
-                    VideoPlayer(sources!!, Modifier.fillMaxSize())
+                    VideoPlayer(
+                        sources = current,
+                        selectedSubtitle = selectedSubtitle,
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
             }
         }
@@ -140,18 +175,75 @@ fun PlayerScreen(
                     style = MaterialTheme.typography.bodySmall
                 )
             }
+            if (subtitles.isNotEmpty() && sources?.kind == PlaybackKind.HLS) {
+                TextButton(onClick = { showSubtitleSheet = true }) {
+                    Text("CC", color = Color.White)
+                }
+            }
+        }
+    }
+
+    if (showSubtitleSheet) {
+        SubtitleSheet(
+            subtitles = subtitles,
+            selected = selectedSubtitle,
+            onSelect = {
+                selectedSubtitle = it
+                showSubtitleSheet = false
+            },
+            onDismiss = { showSubtitleSheet = false }
+        )
+    }
+}
+
+@Composable
+private fun PlayerWindowEffects() {
+    val view = LocalView.current
+    val context = LocalContext.current
+
+    DisposableEffect(Unit) {
+        val activity = context.findActivity()
+        val previousOrientation = activity?.requestedOrientation
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+
+        val controller = activity?.window?.let { window ->
+            WindowCompat.getInsetsController(window, view).apply {
+                systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+
+        onDispose {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+            activity?.requestedOrientation =
+                previousOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 }
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun VideoPlayer(sources: EpisodeSources, modifier: Modifier = Modifier) {
+private fun VideoPlayer(
+    sources: EpisodeSources,
+    selectedSubtitle: Subtitle?,
+    modifier: Modifier = Modifier
+) {
     val context = LocalContext.current
     val exoPlayer = remember { ExoPlayer.Builder(context).build() }
+    var tracksVersion by remember { mutableIntStateOf(0) }
 
     DisposableEffect(Unit) {
-        onDispose { exoPlayer.release() }
+        val listener = object : Player.Listener {
+            override fun onTracksChanged(tracks: Tracks) {
+                tracksVersion++
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            exoPlayer.removeListener(listener)
+            exoPlayer.release()
+        }
     }
 
     LaunchedEffect(sources) {
@@ -169,8 +261,9 @@ private fun VideoPlayer(sources: EpisodeSources, modifier: Modifier = Modifier) 
         val dataSourceFactory = DefaultHttpDataSource.Factory()
             .setDefaultRequestProperties(headers)
 
-        val subtitles = sources.subtitles.map { subtitle ->
+        val subtitleConfigs = sources.subtitles.mapIndexed { index, subtitle ->
             MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitle.url))
+                .setId("sub-$index")
                 .setMimeType(subtitleMime(subtitle))
                 .setLanguage(subtitle.language)
                 .setLabel(subtitle.label)
@@ -180,7 +273,7 @@ private fun VideoPlayer(sources: EpisodeSources, modifier: Modifier = Modifier) 
 
         val item = MediaItem.Builder()
             .setUri(sources.url)
-            .setSubtitleConfigurations(subtitles)
+            .setSubtitleConfigurations(subtitleConfigs)
             .build()
 
         exoPlayer.setMediaSource(
@@ -190,16 +283,109 @@ private fun VideoPlayer(sources: EpisodeSources, modifier: Modifier = Modifier) 
         exoPlayer.playWhenReady = true
     }
 
+    LaunchedEffect(selectedSubtitle, tracksVersion) {
+        applySubtitleSelection(exoPlayer, sources.subtitles, selectedSubtitle)
+    }
+
     AndroidView(
         factory = { ctx ->
             PlayerView(ctx).apply {
                 player = exoPlayer
                 useController = true
                 keepScreenOn = true
+                setShowSubtitleButton(false)
             }
         },
         modifier = modifier
     )
+}
+
+private fun applySubtitleSelection(
+    player: ExoPlayer,
+    subtitles: List<Subtitle>,
+    selected: Subtitle?
+) {
+    val builder = player.trackSelectionParameters.buildUpon()
+        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+
+    if (selected == null) {
+        builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        player.trackSelectionParameters = builder.build()
+        return
+    }
+
+    builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+    val id = "sub-${subtitles.indexOf(selected)}"
+    val group = player.currentTracks.groups.firstOrNull { candidate ->
+        candidate.type == C.TRACK_TYPE_TEXT &&
+            (0 until candidate.length).any { candidate.getTrackFormat(it).id == id }
+    }
+
+    if (group != null) {
+        builder.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0))
+    } else {
+        builder.setPreferredTextLanguage(selected.language)
+    }
+    player.trackSelectionParameters = builder.build()
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SubtitleSheet(
+    subtitles: List<Subtitle>,
+    selected: Subtitle?,
+    onSelect: (Subtitle?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp)
+        ) {
+            Text(
+                text = "Subtitles",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+            )
+            SubtitleRow("Off", selected == null) { onSelect(null) }
+            subtitles.forEach { subtitle ->
+                SubtitleRow(
+                    label = subtitle.label.ifBlank { subtitle.language },
+                    isSelected = selected == subtitle
+                ) { onSelect(subtitle) }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SubtitleRow(label: String, isSelected: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer
+        else Color.Transparent,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f)
+            )
+            if (isSelected) {
+                Icon(Icons.Default.Check, contentDescription = null)
+            }
+        }
+    }
 }
 
 @Composable
@@ -241,6 +427,12 @@ private fun subtitleMime(subtitle: Subtitle): String {
         subtitle.url.endsWith(".srt", ignoreCase = true) -> MimeTypes.APPLICATION_SUBRIP
         else -> MimeTypes.TEXT_VTT
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 private const val PLAYER_USER_AGENT =

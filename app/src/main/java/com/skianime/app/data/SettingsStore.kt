@@ -5,6 +5,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+enum class ThemeMode(val label: String) {
+    SYSTEM("System"),
+    LIGHT("Light"),
+    DARK("Dark")
+}
+
 class SettingsStore(context: Context) {
     private val prefs =
         context.applicationContext.getSharedPreferences("skianime_settings", Context.MODE_PRIVATE)
@@ -15,12 +21,19 @@ class SettingsStore(context: Context) {
     private val _malUser = MutableStateFlow(prefs.getString(KEY_MAL_USER, "").orEmpty())
     private val _notificationsEnabled =
         MutableStateFlow(prefs.getBoolean(KEY_NOTIFICATIONS, true))
+    private val _themeMode = MutableStateFlow(
+        ThemeMode.entries.firstOrNull { it.name == prefs.getString(KEY_THEME, null) }
+            ?: ThemeMode.SYSTEM
+    )
+    private val _dynamicColor = MutableStateFlow(prefs.getBoolean(KEY_DYNAMIC_COLOR, true))
 
     val anilistToken: StateFlow<String> = _anilistToken.asStateFlow()
     val malToken: StateFlow<String> = _malToken.asStateFlow()
     val anilistUser: StateFlow<String> = _anilistUser.asStateFlow()
     val malUser: StateFlow<String> = _malUser.asStateFlow()
     val notificationsEnabled: StateFlow<Boolean> = _notificationsEnabled.asStateFlow()
+    val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+    val dynamicColor: StateFlow<Boolean> = _dynamicColor.asStateFlow()
 
     fun setAnilistToken(value: String) {
         prefs.edit().putString(KEY_ANILIST, value).apply()
@@ -47,11 +60,23 @@ class SettingsStore(context: Context) {
         _notificationsEnabled.value = value
     }
 
+    fun setThemeMode(value: ThemeMode) {
+        prefs.edit().putString(KEY_THEME, value.name).apply()
+        _themeMode.value = value
+    }
+
+    fun setDynamicColor(value: Boolean) {
+        prefs.edit().putBoolean(KEY_DYNAMIC_COLOR, value).apply()
+        _dynamicColor.value = value
+    }
+
     private companion object {
         const val KEY_ANILIST = "anilist_token"
         const val KEY_MAL = "mal_token"
         const val KEY_ANILIST_USER = "anilist_user"
         const val KEY_MAL_USER = "mal_user"
         const val KEY_NOTIFICATIONS = "notifications_enabled"
+        const val KEY_THEME = "theme_mode"
+        const val KEY_DYNAMIC_COLOR = "dynamic_color"
     }
 }

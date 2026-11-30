@@ -24,7 +24,9 @@ Everything runs on the device. There is no backend and no bundled API keys. Toke
 - HLS playback with ExoPlayer, including subtitles
 - Track a title on AniList or MyAnimeList
 - New episode notifications for shows on your AniList watching list
-- Material 3 UI with Material You dynamic color on Android 12+
+- Material 3 UI with light, dark, and system theme modes, plus Material You dynamic color on Android 12+
+- Player opens in landscape and hides system bars while it runs
+- Subtitle picker with an off switch, defaulting to the English track
 
 ## Build
 

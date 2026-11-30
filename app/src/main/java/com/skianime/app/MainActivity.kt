@@ -8,7 +8,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skianime.app.ui.SkianimeRoot
 import com.skianime.app.ui.theme.SkianimeTheme
 
@@ -23,7 +25,9 @@ class MainActivity : ComponentActivity() {
 
         val container = (application as SkianimeApp).container
         setContent {
-            SkianimeTheme {
+            val themeMode by container.settings.themeMode.collectAsStateWithLifecycle()
+            val dynamicColor by container.settings.dynamicColor.collectAsStateWithLifecycle()
+            SkianimeTheme(themeMode = themeMode, dynamicColor = dynamicColor) {
                 SkianimeRoot(container, initialAnimeId = deepLinkAnime.value)
             }
         }

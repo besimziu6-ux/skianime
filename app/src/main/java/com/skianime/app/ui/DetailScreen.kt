@@ -199,12 +199,7 @@ private fun DetailContent(
         item { DetailHeader(anime) }
 
         item {
-            Text(
-                text = anime.description ?: "No description yet.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
+            ExpandableDescription(anime.description)
         }
 
         item {
@@ -303,6 +298,55 @@ private fun DetailContent(
         }
     }
 }
+
+@Composable
+private fun ExpandableDescription(raw: String?) {
+    val text = remember(raw) { raw?.let(::cleanDescription).orEmpty() }
+    var expanded by remember(text) { mutableStateOf(false) }
+    val collapsible = text.length > 360
+
+    if (text.isBlank()) {
+        Text(
+            text = "No description yet.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp)
+        )
+        return
+    }
+
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = if (expanded || !collapsible) Int.MAX_VALUE else 6,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (collapsible) {
+            TextButton(
+                onClick = { expanded = !expanded },
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)
+            ) {
+                Text(if (expanded) "Show less" else "Read more")
+            }
+        }
+    }
+}
+
+private fun cleanDescription(raw: String): String =
+    raw.replace(Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE), "\n")
+        .replace(Regex("""</p>""", RegexOption.IGNORE_CASE), "\n\n")
+        .replace(Regex("""<[^>]+>"""), "")
+        .replace("&quot;", "\"")
+        .replace("&#039;", "'")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&nbsp;", " ")
+        .replace(Regex("""\n{3,}"""), "\n\n")
+        .trim()
 
 @Composable
 private fun DetailHeader(anime: Anime) {

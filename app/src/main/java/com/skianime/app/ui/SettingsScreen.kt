@@ -18,6 +18,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,6 +37,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skianime.app.AppContainer
+import com.skianime.app.data.ThemeMode
 import com.skianime.app.data.TrackService
 import kotlinx.coroutines.launch
 
@@ -45,6 +49,8 @@ fun SettingsScreen(container: AppContainer) {
     val anilistUser by container.settings.anilistUser.collectAsStateWithLifecycle()
     val malUser by container.settings.malUser.collectAsStateWithLifecycle()
     val notificationsEnabled by container.settings.notificationsEnabled.collectAsStateWithLifecycle()
+    val themeMode by container.settings.themeMode.collectAsStateWithLifecycle()
+    val dynamicColor by container.settings.dynamicColor.collectAsStateWithLifecycle()
 
     var anilistInput by remember(savedAniList) { mutableStateOf(savedAniList) }
     var malInput by remember(savedMal) { mutableStateOf(savedMal) }
@@ -64,6 +70,38 @@ fun SettingsScreen(container: AppContainer) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            Text("Appearance", style = MaterialTheme.typography.titleMedium)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                ThemeMode.entries.forEachIndexed { index, mode ->
+                    SegmentedButton(
+                        selected = themeMode == mode,
+                        onClick = { container.settings.setThemeMode(mode) },
+                        shape = SegmentedButtonDefaults.itemShape(index, ThemeMode.entries.size)
+                    ) {
+                        Text(mode.label)
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Material You colors")
+                    Text(
+                        "Use the wallpaper palette on Android 12 and newer.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = dynamicColor,
+                    onCheckedChange = { container.settings.setDynamicColor(it) }
+                )
+            }
+
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+
             Text("Accounts", style = MaterialTheme.typography.titleMedium)
             Text(
                 "Tokens are stored on this device only. The app has no backend and ships no credentials.",
