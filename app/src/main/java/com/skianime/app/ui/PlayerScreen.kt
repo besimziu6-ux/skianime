@@ -1,6 +1,9 @@
 package com.skianime.app.ui
 
 import android.net.Uri
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -46,6 +49,8 @@ import androidx.media3.ui.PlayerView
 import com.skianime.app.AppContainer
 import com.skianime.app.data.Anime
 import com.skianime.app.data.EpisodeSources
+import com.skianime.app.data.PlaybackKind
+import com.skianime.app.data.Subtitle
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -98,7 +103,13 @@ fun PlayerScreen(
                 Button(onClick = onBack) { Text("Back") }
             }
 
-            sources != null -> VideoPlayer(sources!!, Modifier.fillMaxSize())
+            sources != null -> {
+                if (sources!!.kind == PlaybackKind.EMBED) {
+                    EmbedPlayer(sources!!, Modifier.fillMaxSize())
+                } else {
+                    VideoPlayer(sources!!, Modifier.fillMaxSize())
+                }
+            }
         }
 
         Row(
@@ -144,9 +155,15 @@ private fun VideoPlayer(sources: EpisodeSources, modifier: Modifier = Modifier) 
     }
 
     LaunchedEffect(sources) {
+        val page = Uri.parse(sources.pageUrl)
+        val origin = if (page.scheme != null && page.authority != null) {
+            "${page.scheme}://${page.authority}"
+        } else {
+            "https://anizone.to"
+        }
         val headers = mapOf(
             "Referer" to sources.pageUrl,
-            "Origin" to "https://anizone.to",
+            "Origin" to origin,
             "User-Agent" to PLAYER_USER_AGENT
         )
         val dataSourceFactory = DefaultHttpDataSource.Factory()
@@ -154,7 +171,7 @@ private fun VideoPlayer(sources: EpisodeSources, modifier: Modifier = Modifier) 
 
         val subtitles = sources.subtitles.map { subtitle ->
             MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitle.url))
-                .setMimeType(MimeTypes.TEXT_VTT)
+                .setMimeType(subtitleMime(subtitle))
                 .setLanguage(subtitle.language)
                 .setLabel(subtitle.label)
                 .setSelectionFlags(if (subtitle.isDefault) C.SELECTION_FLAG_DEFAULT else 0)
@@ -183,6 +200,47 @@ private fun VideoPlayer(sources: EpisodeSources, modifier: Modifier = Modifier) 
         },
         modifier = modifier
     )
+}
+
+@Composable
+private fun EmbedPlayer(sources: EpisodeSources, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val webView = remember {
+        WebView(context).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            settings.loadsImagesAutomatically = true
+            webChromeClient = WebChromeClient()
+            webViewClient = WebViewClient()
+        }
+    }
+
+    LaunchedEffect(sources.url) {
+        webView.loadUrl(sources.url, mapOf("Referer" to sources.pageUrl))
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            webView.loadUrl("about:blank")
+            webView.destroy()
+        }
+    }
+
+    AndroidView(factory = { webView }, modifier = modifier)
+}
+
+private fun subtitleMime(subtitle: Subtitle): String {
+    val format = subtitle.format?.lowercase()
+    return when {
+        format == "ass" || format == "ssa" -> MimeTypes.TEXT_SSA
+        format == "srt" -> MimeTypes.APPLICATION_SUBRIP
+        format == "vtt" -> MimeTypes.TEXT_VTT
+        subtitle.url.endsWith(".ass", ignoreCase = true) -> MimeTypes.TEXT_SSA
+        subtitle.url.endsWith(".ssa", ignoreCase = true) -> MimeTypes.TEXT_SSA
+        subtitle.url.endsWith(".srt", ignoreCase = true) -> MimeTypes.APPLICATION_SUBRIP
+        else -> MimeTypes.TEXT_VTT
+    }
 }
 
 private const val PLAYER_USER_AGENT =

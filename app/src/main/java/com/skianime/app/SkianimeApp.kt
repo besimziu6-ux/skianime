@@ -1,11 +1,23 @@
 package com.skianime.app
 
 import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
+import android.os.Build
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import com.skianime.app.data.AniHqProvider
 import com.skianime.app.data.AniListApi
 import com.skianime.app.data.AniZoneProvider
 import com.skianime.app.data.AnimeRepository
+import com.skianime.app.data.EpisodeNotifier
 import com.skianime.app.data.MalApi
+import com.skianime.app.data.NewEpisodeWorker
 import com.skianime.app.data.SettingsStore
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -17,10 +29,41 @@ class SkianimeApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        createNotificationChannel()
+        scheduleEpisodeChecks()
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = getSystemService(NotificationManager::class.java)
+        val channel = NotificationChannel(
+            EpisodeNotifier.CHANNEL_ID,
+            "New episodes",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "New episodes of shows you track"
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun scheduleEpisodeChecks() {
+        val request = PeriodicWorkRequestBuilder<NewEpisodeWorker>(6L, TimeUnit.HOURS)
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build()
+            )
+            .build()
+
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            "episode-checks",
+            ExistingPeriodicWorkPolicy.KEEP,
+            request
+        )
     }
 }
 
-class AppContainer(context: Context) {
+class AppContainer(private val context: Context) {
     val settings = SettingsStore(context)
 
     private val client = OkHttpClient.Builder()
@@ -30,7 +73,20 @@ class AppContainer(context: Context) {
 
     private val anilist = AniListApi(client, settings)
     private val mal = MalApi(client, settings)
-    private val provider = AniZoneProvider(client)
+    private val anizone = AniZoneProvider(client)
+    private val anihq = AniHqProvider(client)
 
-    val repo = AnimeRepository(anilist, mal, provider, settings)
+    val notifier = EpisodeNotifier(context, settings, anilist)
+    val repo = AnimeRepository(anilist, mal, anizone, anihq, settings)
+
+    fun checkNewEpisodesNow() {
+        val request = OneTimeWorkRequestBuilder<NewEpisodeWorker>()
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build()
+            )
+            .build()
+        WorkManager.getInstance(context).enqueue(request)
+    }
 }

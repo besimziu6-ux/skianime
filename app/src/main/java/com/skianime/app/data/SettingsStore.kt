@@ -13,11 +13,14 @@ class SettingsStore(context: Context) {
     private val _malToken = MutableStateFlow(prefs.getString(KEY_MAL, "").orEmpty())
     private val _anilistUser = MutableStateFlow(prefs.getString(KEY_ANILIST_USER, "").orEmpty())
     private val _malUser = MutableStateFlow(prefs.getString(KEY_MAL_USER, "").orEmpty())
+    private val _notificationsEnabled =
+        MutableStateFlow(prefs.getBoolean(KEY_NOTIFICATIONS, true))
 
     val anilistToken: StateFlow<String> = _anilistToken.asStateFlow()
     val malToken: StateFlow<String> = _malToken.asStateFlow()
     val anilistUser: StateFlow<String> = _anilistUser.asStateFlow()
     val malUser: StateFlow<String> = _malUser.asStateFlow()
+    val notificationsEnabled: StateFlow<Boolean> = _notificationsEnabled.asStateFlow()
 
     fun setAnilistToken(value: String) {
         prefs.edit().putString(KEY_ANILIST, value).apply()
@@ -39,10 +42,16 @@ class SettingsStore(context: Context) {
         _malUser.value = value
     }
 
+    fun setNotificationsEnabled(value: Boolean) {
+        prefs.edit().putBoolean(KEY_NOTIFICATIONS, value).apply()
+        _notificationsEnabled.value = value
+    }
+
     private companion object {
         const val KEY_ANILIST = "anilist_token"
         const val KEY_MAL = "mal_token"
         const val KEY_ANILIST_USER = "anilist_user"
         const val KEY_MAL_USER = "mal_user"
+        const val KEY_NOTIFICATIONS = "notifications_enabled"
     }
 }

@@ -4,50 +4,32 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
-import kotlin.math.max
+import kotlin.math.abs
 
 class AniZoneProvider(private val client: OkHttpClient) {
 
     suspend fun episodes(anime: Anime): List<Episode> = withContext(Dispatchers.IO) {
-        val titles = listOfNotNull(anime.titleEnglish, anime.titleRomaji, anime.titleNative)
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .distinct()
-
-        require(titles.isNotEmpty()) { "Missing anime title" }
-
-        var candidates = emptyList<Candidate>()
-        for (title in titles.take(6)) {
-            val html = runCatching {
-                get("$BASE_URL/anime?search=${encode(title)}")
-            }.getOrDefault("")
-            candidates = (candidates + parseSearch(html)).distinctBy { it.animeId }
-            if (candidates.size > 10) break
-        }
-        if (candidates.isEmpty()) error("AniZone search returned no results")
-
-        val animeId = pickBest(candidates, titles)
-        val page = get("$BASE_URL/anime/$animeId")
-        val found = parseEpisodes(page, animeId)
-        if (found.isEmpty()) error("AniZone returned no episodes")
+        val show = resolveShow(anime)
+        val html = get("$BASE_URL/anime/${show.slug}")
+        val found = parseEpisodes(html, show.slug)
+        if (found.isEmpty()) error("AniZone has no episodes for ${anime.displayTitle}")
         found
     }
 
     suspend fun sources(anime: Anime, episode: Int): EpisodeSources =
         withContext(Dispatchers.IO) {
-            val list = episodes(anime)
-            val selected = list.firstOrNull { it.number == episode }
-                ?: error("Episode $episode not found on AniZone")
-
-            val pageUrl = "$BASE_URL/anime/${selected.animeId}/${selected.number}"
+            val show = resolveShow(anime)
+            val pageUrl = "$BASE_URL/anime/${show.slug}/$episode"
             val html = get(pageUrl)
-            val masterUrl = MEDIA_PLAYER.find(html)?.groupValues?.getOrNull(1)
-                ?: error("AniZone m3u8 source not found")
+            val player = parsePlayer(html)
+                ?: error("AniZone player data not found for episode $episode")
 
-            val manifest = runCatching { get(masterUrl, referer = pageUrl) }.getOrDefault("")
+            val manifest = runCatching { get(player.url, referer = pageUrl) }.getOrDefault("")
             val qualities = QUALITY.findAll(manifest)
                 .map { it.groupValues[1] + "p" }
                 .distinct()
@@ -55,12 +37,147 @@ class AniZoneProvider(private val client: OkHttpClient) {
                 .ifEmpty { listOf("auto") }
 
             EpisodeSources(
-                url = masterUrl,
+                url = player.url,
                 pageUrl = pageUrl,
                 qualities = qualities,
-                subtitles = parseSubtitles(html)
+                subtitles = player.subtitles,
+                kind = PlaybackKind.HLS
             )
         }
+
+    private fun resolveShow(anime: Anime): Show {
+        val titles = listOfNotNull(anime.titleEnglish, anime.titleRomaji, anime.titleNative)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        require(titles.isNotEmpty()) { "Missing anime title" }
+
+        var best: ScoredShow? = null
+        for (query in titles.take(5)) {
+            val html = runCatching {
+                get("$BASE_URL/anime?search=${encode(query)}")
+            }.getOrNull() ?: continue
+
+            for (show in parseSearch(html)) {
+                val score = bestTitleScore(titles, show.titles) + yearBonus(anime.seasonYear, show.year)
+                if (best == null || score > best.score) best = ScoredShow(show, score)
+            }
+            if ((best?.score ?: 0.0) >= 0.97) break
+        }
+
+        val found = best
+        if (found == null || found.score < 0.55) {
+            error("AniZone could not match ${anime.displayTitle}")
+        }
+        return found.show
+    }
+
+    private fun parseSearch(html: String): List<Show> {
+        val array = jsonCalls(html)
+            .mapNotNull { raw -> runCatching { JSONArray(raw) }.getOrNull() }
+            .firstOrNull { arr ->
+                (0 until arr.length()).any { arr.optJSONObject(it)?.has("slug") == true }
+            } ?: return emptyList()
+
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val slug = item.optString("slug").trim()
+            if (slug.isEmpty()) return@mapNotNull null
+
+            val titles = buildList {
+                item.optString("main_title").trim().takeIf { it.isNotEmpty() }?.let(::add)
+                item.optJSONObject("title_list")?.let { list ->
+                    list.keys().forEach { key ->
+                        list.optString(key).trim().takeIf { it.isNotEmpty() }?.let(::add)
+                    }
+                }
+            }.distinct()
+            if (titles.isEmpty()) return@mapNotNull null
+
+            Show(
+                slug = slug,
+                titles = titles,
+                year = item.optInt("start_year", 0).takeIf { it > 0 }
+            )
+        }.distinctBy { it.slug }
+    }
+
+    private fun parseEpisodes(html: String, slug: String): List<Episode> {
+        val array = jsonCalls(html)
+            .mapNotNull { raw -> runCatching { JSONArray(raw) }.getOrNull() }
+            .firstOrNull { arr ->
+                (0 until arr.length()).any { index ->
+                    arr.optJSONObject(index)?.optString("url")?.contains("/anime/$slug/") == true
+                }
+            }
+
+        val episodes = mutableListOf<Episode>()
+        if (array != null) {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val number = item.optString("slug").toDoubleOrNull()?.toInt() ?: continue
+                if (number < 1) continue
+
+                val titles = item.optJSONObject("title_list")
+                val title = listOf("1", "2", "5").firstNotNullOfOrNull { key ->
+                    titles?.optString(key)?.takeIf { it.isNotBlank() }
+                } ?: titles?.keys()?.asSequence()
+                    ?.mapNotNull { key -> titles?.optString(key)?.takeIf { it.isNotBlank() } }
+                    ?.firstOrNull()
+
+                episodes += Episode(
+                    number = number,
+                    animeId = slug,
+                    title = title,
+                    duration = item.optString("duration").takeIf { it.isNotBlank() },
+                    image = item.optString("snapshot").takeIf { it.isNotBlank() },
+                    watchUrl = "$BASE_URL/anime/$slug/$number"
+                )
+            }
+        }
+
+        val expected = EPISODE_COUNT.find(html)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val known = episodes.map { it.number }.toMutableSet()
+        for (number in 1..minOf(expected, 2000)) {
+            if (known.add(number)) {
+                episodes += Episode(
+                    number = number,
+                    animeId = slug,
+                    watchUrl = "$BASE_URL/anime/$slug/$number"
+                )
+            }
+        }
+
+        return episodes.sortedBy { it.number }
+    }
+
+    private fun parsePlayer(html: String): PlayerData? {
+        val raw = jsonCalls(html).firstOrNull { it.contains("\"src\"") } ?: return null
+        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+        val url = obj.optString("src").trim().takeIf { it.isNotEmpty() } ?: return null
+
+        val subtitles = mutableListOf<Subtitle>()
+        val array = obj.optJSONArray("subtitles")
+        if (array != null) {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val file = item.optString("file").trim()
+                if (file.isEmpty()) continue
+                val language = item.optString("language").trim()
+                val label = item.optString("title").trim()
+                    .ifEmpty { language.ifEmpty { "Subtitles" } }
+                subtitles += Subtitle(
+                    url = absoluteUrl(file),
+                    label = label,
+                    language = language.ifEmpty { "und" },
+                    isDefault = item.optBoolean("default", false),
+                    format = item.optString("format").takeIf { it.isNotBlank() }
+                )
+            }
+        }
+
+        return PlayerData(url = absoluteUrl(url), subtitles = subtitles)
+    }
 
     private fun get(url: String, referer: String = "$BASE_URL/"): String {
         val request = Request.Builder()
@@ -74,93 +191,26 @@ class AniZoneProvider(private val client: OkHttpClient) {
         client.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                val detail = if (body.isNotEmpty()) ": ${body.take(160)}" else ""
-                throw IOException("HTTP ${response.code}$detail")
+                throw IOException("AniZone HTTP ${response.code}")
             }
             return body
         }
     }
 
-    private fun parseSearch(html: String): List<Candidate> =
-        SEARCH_ANCHOR.findAll(html).mapNotNull { match ->
-            val animeId = match.groupValues[1].trim()
-            val title = match.groupValues[2].trim()
-            if (animeId.isEmpty() || title.isEmpty()) null else Candidate(animeId, title)
-        }.distinctBy { it.animeId }.toList()
-
-    private fun parseEpisodes(html: String, animeId: String): List<Episode> {
-        val regex = Regex("/anime/${Regex.escape(animeId)}/(\\d+)", RegexOption.IGNORE_CASE)
-        return regex.findAll(html)
-            .mapNotNull { it.groupValues[1].toIntOrNull()?.takeIf { number -> number >= 1 } }
-            .distinct()
-            .sorted()
-            .map { Episode(it, animeId) }
-            .toList()
+    private fun absoluteUrl(value: String): String = when {
+        value.startsWith("http://") || value.startsWith("https://") -> value
+        value.startsWith("//") -> "https:$value"
+        value.startsWith("/") -> "$BASE_URL$value"
+        else -> "$BASE_URL/$value"
     }
 
-    private fun parseSubtitles(html: String): List<Subtitle> =
-        TRACK.findAll(html).mapIndexedNotNull { index, match ->
-            val src = match.groupValues[1].trim()
-            if (src.isEmpty()) return@mapIndexedNotNull null
-            val label = match.groupValues[2].trim()
-            val language = match.groupValues[3].trim()
-            val url = if (src.startsWith("http")) {
-                src
-            } else {
-                "$BASE_URL${if (src.startsWith("/")) "" else "/"}$src"
-            }
-            Subtitle(
-                url = url,
-                label = label.ifEmpty { language.ifEmpty { "Unknown" } },
-                language = language.ifEmpty { "und" },
-                isDefault = index == 0
-            )
-        }.toList()
-
-    private fun pickBest(candidates: List<Candidate>, titles: List<String>): String {
-        if (candidates.isEmpty()) error("AniZone match failed")
-        if (titles.isEmpty()) return candidates.first().animeId
-        return candidates.maxByOrNull { candidate ->
-            titles.maxOf { title -> similarity(candidate.title, title) }
-        }!!.animeId
-    }
-
-    private fun similarity(a: String, b: String): Double {
-        val left = normalize(a)
-        val right = normalize(b)
-        if (left.isEmpty() && right.isEmpty()) return 1.0
-        if (left.isEmpty() || right.isEmpty()) return 0.0
-        val distance = levenshtein(left, right)
-        return 1.0 - distance.toDouble() / max(left.length, right.length)
-    }
-
-    private fun normalize(text: String): String =
-        text.lowercase()
-            .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
-            .replace(Regex("\\bseason\\b"), " ")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-
-    private fun levenshtein(a: String, b: String): Int {
-        if (a.isEmpty()) return b.length
-        if (b.isEmpty()) return a.length
-        var previous = IntArray(b.length + 1) { it }
-        var current = IntArray(b.length + 1)
-        for (i in 1..a.length) {
-            current[0] = i
-            for (j in 1..b.length) {
-                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
-                current[j] = minOf(
-                    previous[j] + 1,
-                    current[j - 1] + 1,
-                    previous[j - 1] + cost
-                )
-            }
-            val swap = previous
-            previous = current
-            current = swap
+    private fun yearBonus(year: Int?, candidate: Int?): Double {
+        if (year == null || candidate == null) return 0.0
+        return when {
+            year == candidate -> 0.04
+            abs(year - candidate) <= 1 -> -0.02
+            else -> -0.1
         }
-        return previous[b.length]
     }
 
     private fun encode(value: String): String =
@@ -172,23 +222,14 @@ class AniZoneProvider(private val client: OkHttpClient) {
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36"
 
-        val SEARCH_ANCHOR = Regex(
-            """<a[^>]*href="(?:https?://anizone\.to)?/anime/([^"/?#]+)"[^>]*title="([^"]+)"[^>]*>""",
-            RegexOption.IGNORE_CASE
-        )
-        val MEDIA_PLAYER = Regex(
-            """<media-player[^>]+src="([^"]+\.m3u8[^"]*)"""",
-            RegexOption.IGNORE_CASE
-        )
         val QUALITY = Regex(
             """#EXT-X-STREAM-INF:[^\n]*RESOLUTION=\d+x(\d+)""",
             RegexOption.IGNORE_CASE
         )
-        val TRACK = Regex(
-            """<track[^>]*src=["']([^"']+)["'][^>]*label=["']([^"']+)["'][^>]*srclang=["']([^"']+)["']""",
-            RegexOption.IGNORE_CASE
-        )
+        val EPISODE_COUNT = Regex("""(\d+)\s+Episodes?""", RegexOption.IGNORE_CASE)
     }
 }
 
-private data class Candidate(val animeId: String, val title: String)
+private data class Show(val slug: String, val titles: List<String>, val year: Int?)
+private data class ScoredShow(val show: Show, val score: Double)
+private data class PlayerData(val url: String, val subtitles: List<Subtitle>)

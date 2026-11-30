@@ -1,21 +1,49 @@
 package com.skianime.app.data
 
+import java.io.IOException
+
 class AnimeRepository(
     private val anilist: AniListApi,
     private val mal: MalApi,
-    private val provider: AniZoneProvider,
+    private val anizone: AniZoneProvider,
+    private val anihq: AniHqProvider,
     private val settings: SettingsStore
 ) {
     suspend fun seasonal(page: Int = 1): List<Anime> = anilist.seasonal(page)
+
+    suspend fun trending(): List<Anime> = anilist.trending()
 
     suspend fun search(text: String): List<Anime> = anilist.search(text)
 
     suspend fun anime(id: Int): Anime = anilist.media(id)
 
-    suspend fun episodes(anime: Anime): List<Episode> = provider.episodes(anime)
+    suspend fun episodes(anime: Anime): List<Episode> {
+        val zone = runCatching { anizone.episodes(anime) }
+        zone.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return it }
 
-    suspend fun sources(anime: Anime, episode: Int): EpisodeSources =
-        provider.sources(anime, episode)
+        val hq = runCatching { anihq.episodes(anime) }
+        hq.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return it }
+
+        val details = listOfNotNull(
+            zone.exceptionOrNull()?.let { "AniZone: ${it.message}" },
+            hq.exceptionOrNull()?.let { "AniHQ: ${it.message}" }
+        ).joinToString(" · ")
+        throw IOException(details.ifBlank { "No episodes found for ${anime.displayTitle}" })
+    }
+
+    suspend fun sources(anime: Anime, episode: Int): EpisodeSources {
+        val zone = runCatching { anizone.sources(anime, episode) }
+        zone.getOrNull()?.let { return it }
+
+        val hq = runCatching { anihq.sources(anime, episode) }
+        hq.getOrNull()?.let { return it }
+
+        val details = listOfNotNull(
+            zone.exceptionOrNull()?.let { "AniZone: ${it.message}" },
+            hq.exceptionOrNull()?.let { "AniHQ: ${it.message}" }
+        ).joinToString(" · ")
+        throw IOException(details.ifBlank { "Could not resolve episode $episode" })
+    }
 
     suspend fun track(anime: Anime, service: TrackService, status: TrackStatus) {
         when (service) {

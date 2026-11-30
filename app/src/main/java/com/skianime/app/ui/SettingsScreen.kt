@@ -2,6 +2,7 @@ package com.skianime.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +18,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -26,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
@@ -41,6 +44,7 @@ fun SettingsScreen(container: AppContainer) {
     val savedMal by container.settings.malToken.collectAsStateWithLifecycle()
     val anilistUser by container.settings.anilistUser.collectAsStateWithLifecycle()
     val malUser by container.settings.malUser.collectAsStateWithLifecycle()
+    val notificationsEnabled by container.settings.notificationsEnabled.collectAsStateWithLifecycle()
 
     var anilistInput by remember(savedAniList) { mutableStateOf(savedAniList) }
     var malInput by remember(savedMal) { mutableStateOf(savedMal) }
@@ -170,10 +174,34 @@ fun SettingsScreen(container: AppContainer) {
 
             Text("Playback", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Streams are resolved on device from AniZone. If playback fails, the provider may have changed its markup.",
+                "Streams are resolved on device from AniZone, with AniHQ as a fallback. If playback fails, the provider may have changed its markup.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+
+            Text("Notifications", style = MaterialTheme.typography.titleMedium)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("New episode alerts")
+                    Text(
+                        "Checks your AniList watching list every 6 hours.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = notificationsEnabled,
+                    onCheckedChange = { container.settings.setNotificationsEnabled(it) }
+                )
+            }
+            TextButton(onClick = { container.checkNewEpisodesNow() }) {
+                Text("Check now")
+            }
         }
     }
 }

@@ -267,7 +267,26 @@ private fun DetailContent(
                         tint = MaterialTheme.colorScheme.primary
                     )
                     Spacer(Modifier.width(12.dp))
-                    Text("Episode ${episode.number}", Modifier.weight(1f))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = episode.title?.takeIf { it.isNotBlank() }
+                                ?: "Episode ${episode.number}",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val detail = buildString {
+                            append("Episode ${episode.number}")
+                            episode.duration?.takeIf { it.isNotBlank() }?.let {
+                                append(" · ")
+                                append(it)
+                            }
+                        }
+                        Text(
+                            text = detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     if (anime.episodes != null) {
                         Text(
                             "${episode.number} / ${anime.episodes}",

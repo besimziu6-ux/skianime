@@ -44,6 +44,10 @@ class AniListApi(
         )
     }
 
+    suspend fun trending(): List<Anime> = withContext(Dispatchers.IO) {
+        requestPage(TRENDING_QUERY, buildJsonObject { })
+    }
+
     suspend fun media(id: Int): Anime = withContext(Dispatchers.IO) {
         val body = buildJsonObject {
             put("query", MEDIA_QUERY)
@@ -70,6 +74,32 @@ class AniListApi(
     suspend fun viewerName(): String = withContext(Dispatchers.IO) {
         val body = buildJsonObject { put("query", VIEWER_QUERY) }
         post(body).data?.viewer?.name ?: "AniList user"
+    }
+
+    suspend fun viewerId(): Int = withContext(Dispatchers.IO) {
+        val body = buildJsonObject { put("query", VIEWER_ID_QUERY) }
+        post(body).data?.viewer?.id ?: throw IOException("Not signed in to AniList")
+    }
+
+    suspend fun trackedAiring(): List<TrackedAnime> = withContext(Dispatchers.IO) {
+        val userId = viewerId()
+        val body = buildJsonObject {
+            put("query", TRACKED_QUERY)
+            put("variables", buildJsonObject { put("userId", userId) })
+        }
+        post(body).data?.page?.mediaList.orEmpty().mapNotNull { entry ->
+            val media = entry.media ?: return@mapNotNull null
+            TrackedAnime(
+                mediaId = media.id,
+                title = media.title.english?.takeIf { it.isNotBlank() }
+                    ?: media.title.romaji.orEmpty(),
+                progress = entry.progress,
+                episodes = media.episodes,
+                status = media.status,
+                nextEpisode = media.nextAiringEpisode?.episode,
+                nextAiringAt = media.nextAiringEpisode?.airingAt
+            )
+        }
     }
 
     private fun requestPage(query: String, variables: JsonObject): List<Anime> {
@@ -152,6 +182,16 @@ class AniListApi(
             }
         """
 
+        const val TRENDING_QUERY = """
+            query {
+              Page(page: 1, perPage: 5) {
+                media(type: ANIME, sort: TRENDING_DESC) {
+                  $MEDIA_FIELDS
+                }
+              }
+            }
+        """
+
         const val MEDIA_QUERY = """
             query (${'$'}id: Int) {
               Media(id: ${'$'}id, type: ANIME) {
@@ -162,6 +202,27 @@ class AniListApi(
 
         const val VIEWER_QUERY = """
             query { Viewer { name } }
+        """
+
+        const val VIEWER_ID_QUERY = """
+            query { Viewer { id } }
+        """
+
+        const val TRACKED_QUERY = """
+            query (${'$'}userId: Int) {
+              Page(page: 1, perPage: 50) {
+                mediaList(userId: ${'$'}userId, type: ANIME, status_in: [CURRENT, REPEATING]) {
+                  progress
+                  media {
+                    id
+                    title { romaji english }
+                    episodes
+                    status
+                    nextAiringEpisode { episode airingAt }
+                  }
+                }
+              }
+            }
         """
 
         const val SAVE_ENTRY_QUERY = """
@@ -193,11 +254,24 @@ private data class AniListData(
 )
 
 @Serializable
-private data class AniListViewer(val name: String? = null)
+private data class AniListViewer(val id: Int? = null, val name: String? = null)
 
 @Serializable
 private data class AniListPage(
-    val media: List<AniListMedia> = emptyList()
+    val media: List<AniListMedia> = emptyList(),
+    val mediaList: List<AniListMediaList> = emptyList()
+)
+
+@Serializable
+private data class AniListMediaList(
+    val progress: Int = 0,
+    val media: AniListMedia? = null
+)
+
+@Serializable
+private data class AniListAiring(
+    val episode: Int? = null,
+    val airingAt: Long? = null
 )
 
 @Serializable
@@ -213,7 +287,8 @@ private data class AniListMedia(
     val genres: List<String> = emptyList(),
     val seasonYear: Int? = null,
     val format: String? = null,
-    val status: String? = null
+    val status: String? = null,
+    val nextAiringEpisode: AniListAiring? = null
 )
 
 @Serializable

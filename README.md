@@ -17,11 +17,13 @@ Everything runs on the device. There is no backend and no bundled API keys. Toke
 ## Features
 
 - Seasonal charts from AniList, sorted by popularity
+- Trending spotlight carousel with the top 5 shows
 - Search across AniList's catalogue
 - Detail screen with cover, score, genres, and synopsis
-- Episode list resolved on device from AniZone
+- Episode list resolved on device from AniZone, with AniHQ as a fallback
 - HLS playback with ExoPlayer, including subtitles
 - Track a title on AniList or MyAnimeList
+- New episode notifications for shows on your AniList watching list
 - Material 3 UI with Material You dynamic color on Android 12+
 
 ## Build
@@ -50,26 +52,36 @@ Tracking uses the service you pick in the "Add to list" dialog. AniList entries 
 
 ## Playback
 
-`AniZoneProvider` searches AniZone by title, matches the best result, reads the episode page, and extracts the HLS manifest. The player sends the page as `Referer`, which the CDN expects.
+`AniZoneProvider` searches AniZone by title, matches the best result, reads the show page, and pulls the HLS manifest and subtitle tracks out of the player payload. If that fails, `AniHqProvider` searches AniHQ through its WordPress AJAX endpoint, resolves the series post, reads the episode list, and falls back to the episode's embedded player.
 
-Streams come from a third-party site. If the markup changes, episode resolution breaks until the provider is updated. There is a fallback hook in the provider for AniCrush, but it is not implemented.
+AniZone streams play through ExoPlayer with the page sent as `Referer`. AniHQ often serves a VOE embed, which needs a browser, so those episodes open in an in-app WebView. AniCrush is not implemented yet.
+
+Streams come from third-party sites. If their markup changes, episode resolution breaks until the provider is updated.
+
+## Notifications
+
+The app schedules a WorkManager check every 6 hours. With an AniList token set, it reads your current and repeating list entries, compares the next airing episode with your progress, and posts a notification when exactly the next episode is out. Toggle this in Settings or run a check immediately with "Check now".
+
+Notifications need the Android 13+ permission, which the app asks for on first launch.
 
 ## Project layout
 
 ```
 app/src/main/java/com/skianime/app/
   data/
-    AniListApi.kt        GraphQL queries, list mutations, viewer check
+    AniListApi.kt        GraphQL queries, list mutations, viewer check, airing list
     MalApi.kt            MAL list updates and viewer check
     AniZoneProvider.kt   title match, episode scrape, HLS extraction
-    AnimeRepository.kt   ties the three together
-    SettingsStore.kt     token storage
+    AniHqProvider.kt     WordPress search, episode list, embed fallback
+    AnimeRepository.kt   ties the providers together
+    SettingsStore.kt     token and notification storage
+    EpisodeNotifier.kt   new episode checks and notifications
   ui/
-    HomeScreen.kt        seasonal grid
+    HomeScreen.kt        trending carousel and seasonal grid
     SearchScreen.kt      search
     DetailScreen.kt      info, episodes, tracking dialog
-    PlayerScreen.kt      ExoPlayer
-    SettingsScreen.kt    tokens
+    PlayerScreen.kt      ExoPlayer and WebView fallback
+    SettingsScreen.kt    tokens and notifications
 ```
 
 ## Roadmap
@@ -77,7 +89,10 @@ app/src/main/java/com/skianime/app/
 - [x] Android project and Material 3 shell
 - [x] AniList browsing and search
 - [x] AniZone episode and stream resolution
+- [x] AniHQ fallback provider
 - [x] AniList and MAL list tracking
+- [x] Trending spotlight carousel
+- [x] New episode notifications
 - [ ] In-app OAuth flows
 - [ ] Continue watching and episode progress
 - [ ] AniCrush fallback

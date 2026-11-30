@@ -24,21 +24,42 @@ data class Anime(
 
 data class Episode(
     val number: Int,
-    val animeId: String
+    val animeId: String,
+    val title: String? = null,
+    val duration: String? = null,
+    val image: String? = null,
+    val watchUrl: String? = null
 )
 
 data class Subtitle(
     val url: String,
     val label: String,
     val language: String,
-    val isDefault: Boolean
+    val isDefault: Boolean,
+    val format: String? = null
 )
+
+enum class PlaybackKind {
+    HLS,
+    EMBED
+}
 
 data class EpisodeSources(
     val url: String,
     val pageUrl: String,
     val qualities: List<String>,
-    val subtitles: List<Subtitle>
+    val subtitles: List<Subtitle>,
+    val kind: PlaybackKind = PlaybackKind.HLS
+)
+
+data class TrackedAnime(
+    val mediaId: Int,
+    val title: String,
+    val progress: Int,
+    val episodes: Int?,
+    val status: String?,
+    val nextEpisode: Int?,
+    val nextAiringAt: Long?
 )
 
 enum class TrackService(val label: String) {
