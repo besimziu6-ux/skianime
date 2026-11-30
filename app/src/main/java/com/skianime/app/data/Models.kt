@@ -62,6 +62,12 @@ data class TrackedAnime(
     val nextAiringAt: Long?
 )
 
+data class AiringEntry(
+    val airingAt: Long,
+    val episode: Int,
+    val anime: Anime
+)
+
 enum class TrackService(val label: String) {
     ANILIST("AniList"),
     MAL("MyAnimeList")
