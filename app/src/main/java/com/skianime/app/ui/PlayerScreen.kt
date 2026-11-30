@@ -329,7 +329,7 @@ private fun applySubtitleSelection(
     player.trackSelectionParameters = builder.build()
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SubtitleSheet(
     subtitles: List<Subtitle>,
@@ -363,7 +363,7 @@ private fun SubtitleSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SubtitleRow(label: String, isSelected: Boolean, onClick: () -> Unit) {
     Surface(
