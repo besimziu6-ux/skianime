@@ -26,7 +26,7 @@ Everything runs on the device. There is no backend and no bundled API keys. Toke
 
 ## Build
 
-Requirements: JDK 17 or newer, Android SDK 35.
+Requirements: JDK 17 or newer, Android SDK 36. The app runs on Android 7.1 (API 25) and up, and targets API 36.
 
 ```bash
 ./gradlew :app:assembleDebug
