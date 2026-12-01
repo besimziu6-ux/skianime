@@ -7,6 +7,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
@@ -58,7 +60,7 @@ class AniListApi(
             buildJsonObject {
                 put("page", page)
                 genre?.let { put("genre", it) }
-                put("sort", sort)
+                put("sort", buildJsonArray { add(sort) })
             }
         )
     }
@@ -227,7 +229,7 @@ class AniListApi(
         """
 
         const val CATALOG_QUERY = """
-            query (${'$'}page: Int, ${'$'}genre: String, ${'$'}sort: MediaSort) {
+            query (${'$'}page: Int, ${'$'}genre: String, ${'$'}sort: [MediaSort]) {
               Page(page: ${'$'}page, perPage: 30) {
                 media(type: ANIME, genre: ${'$'}genre, sort: ${'$'}sort) {
                   $MEDIA_FIELDS

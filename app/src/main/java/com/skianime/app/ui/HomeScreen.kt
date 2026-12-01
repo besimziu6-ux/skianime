@@ -116,11 +116,11 @@ fun HomeScreen(container: AppContainer, onOpen: (Int) -> Unit) {
                     onOpen = onOpen,
                     header = {
                         Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                            if (continueWatching.isNotEmpty()) {
-                                ContinueWatchingRow(continueWatching, onOpen)
-                            }
                             if (trending.isNotEmpty()) {
                                 SpotlightCarousel(trending, onOpen)
+                            }
+                            if (continueWatching.isNotEmpty()) {
+                                ContinueWatchingRow(continueWatching, onOpen)
                             }
                             SectionHeader("This season", "Popular anime right now")
                         }

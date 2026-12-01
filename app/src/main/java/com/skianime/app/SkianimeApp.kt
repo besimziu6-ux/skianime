@@ -22,6 +22,7 @@ import com.skianime.app.data.MalApi
 import com.skianime.app.data.NewEpisodeWorker
 import com.skianime.app.data.OneTwoThreeAnimeProvider
 import com.skianime.app.data.SettingsStore
+import com.skianime.app.data.UpdateChecker
 import com.skianime.app.data.WatchStore
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -85,6 +86,7 @@ class AppContainer(private val context: Context) {
     private val oneTwoThree = OneTwoThreeAnimeProvider(client)
 
     val notifier = EpisodeNotifier(context, settings, anilist)
+    val updates = UpdateChecker(context, client)
     val repo = AnimeRepository(
         anilist = anilist,
         mal = mal,

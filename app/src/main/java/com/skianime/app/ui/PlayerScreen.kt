@@ -6,6 +6,8 @@ import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.annotation.OptIn
@@ -45,6 +47,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +65,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
@@ -113,6 +117,10 @@ fun PlayerScreen(
     var restartToken by remember { mutableIntStateOf(0) }
     var speedIndex by remember { mutableIntStateOf(2) }
     val audioPreference by container.settings.audioPreference.collectAsStateWithLifecycle()
+    var loadAttempt by remember(animeId, episode, audioPreference) { mutableIntStateOf(0) }
+    var failedProviders by remember(animeId, episode, audioPreference) {
+        mutableStateOf(emptySet<String>())
+    }
 
     PlayerWindowEffects()
 
@@ -125,7 +133,7 @@ fun PlayerScreen(
         episodeNumbers.filter { it > episode }.minOrNull()
             ?: anime?.episodes?.takeIf { episode < it }?.let { episode + 1 }
 
-    LaunchedEffect(animeId, episode, audioPreference) {
+    LaunchedEffect(animeId, episode, audioPreference, loadAttempt) {
         loading = true
         error = null
         ended = false
@@ -135,7 +143,7 @@ fun PlayerScreen(
             episodeNumbers = runCatching { container.repo.episodes(media) }
                 .getOrDefault(emptyList())
                 .map { it.number }
-            container.repo.sources(media, episode, audioPreference)
+            container.repo.sources(media, episode, audioPreference, failedProviders)
         }.onSuccess {
             sources = it
             subtitles = it.subtitles
@@ -170,12 +178,20 @@ fun PlayerScreen(
             ) {
                 Text(error!!, color = Color.White, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(12.dp))
-                Button(onClick = onBack) { Text("Back") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            failedProviders = emptySet()
+                            loadAttempt++
+                        }
+                    ) { Text("Retry") }
+                    Button(onClick = onBack) { Text("Back") }
+                }
             }
 
             sources != null -> {
                 val current = sources!!
-                if (current.kind == PlaybackKind.HLS) {
+                if (current.kind != PlaybackKind.EMBED) {
                     VideoPlayer(
                         sources = current,
                         selectedSubtitle = selectedSubtitle,
@@ -197,10 +213,35 @@ fun PlayerScreen(
                                 }
                             }
                         },
+                        onError = { message ->
+                            val provider = sources?.provider
+                            if (provider == null) {
+                                error = message
+                                loading = false
+                            } else {
+                                failedProviders = failedProviders + provider
+                                loading = true
+                                loadAttempt++
+                            }
+                        },
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
-                    EmbedPlayer(current, Modifier.fillMaxSize())
+                    EmbedPlayer(
+                        sources = current,
+                        onError = { message ->
+                            val provider = current.provider
+                            if (provider == null) {
+                                error = message
+                                loading = false
+                            } else {
+                                failedProviders = failedProviders + provider
+                                loading = true
+                                loadAttempt++
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
             }
         }
@@ -435,27 +476,52 @@ private fun VideoPlayer(
     restartToken: Int,
     onProgress: (Long) -> Unit,
     onFinished: () -> Unit,
+    onError: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val exoPlayer = remember { ExoPlayer.Builder(context).build() }
     var tracksVersion by remember { mutableIntStateOf(0) }
+    var renderedFrame by remember { mutableStateOf(false) }
+    var failureReported by remember { mutableStateOf(false) }
+    val currentOnError by rememberUpdatedState(onError)
+    val currentOnFinished by rememberUpdatedState(onFinished)
+    val currentOnProgress by rememberUpdatedState(onProgress)
+    val currentSources by rememberUpdatedState(sources)
 
     DisposableEffect(Unit) {
         val listener = object : Player.Listener {
             override fun onTracksChanged(tracks: Tracks) {
                 tracksVersion++
+                if (!failureReported && tracks.groups.isNotEmpty() &&
+                    exoPlayer.playbackState == Player.STATE_READY &&
+                    currentSources.kind != PlaybackKind.EMBED &&
+                    tracks.groups.none { it.type == C.TRACK_TYPE_VIDEO && it.length > 0 }
+                ) {
+                    failureReported = true
+                    currentOnError("Stream has no video track")
+                }
+            }
+
+            override fun onRenderedFirstFrame() {
+                renderedFrame = true
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                if (failureReported) return
+                failureReported = true
+                currentOnError(error.message ?: "Playback failed")
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) onFinished()
+                if (playbackState == Player.STATE_ENDED) currentOnFinished()
             }
         }
         exoPlayer.addListener(listener)
         onDispose {
             exoPlayer.removeListener(listener)
             if (exoPlayer.playbackState != Player.STATE_ENDED) {
-                onProgress(exoPlayer.currentPosition)
+                currentOnProgress(exoPlayer.currentPosition)
             }
             exoPlayer.release()
         }
@@ -473,6 +539,8 @@ private fun VideoPlayer(
     }
 
     LaunchedEffect(sources, restartToken) {
+        renderedFrame = false
+        failureReported = false
         val page = Uri.parse(sources.pageUrl)
         val origin = if (page.scheme != null && page.authority != null) {
             "${page.scheme}://${page.authority}"
@@ -523,6 +591,23 @@ private fun VideoPlayer(
             exoPlayer.seekTo(resumePositionMs)
         }
         exoPlayer.playWhenReady = true
+    }
+
+    LaunchedEffect(sources) {
+        repeat(12) { step ->
+            delay(5000)
+            if (renderedFrame || failureReported || exoPlayer.playerError != null ||
+                exoPlayer.playbackState == Player.STATE_ENDED
+            ) {
+                return@LaunchedEffect
+            }
+            val readyWithoutPicture =
+                exoPlayer.playbackState == Player.STATE_READY && step >= 2
+            if (readyWithoutPicture || step >= 11) {
+                failureReported = true
+                currentOnError("Stream did not start")
+            }
+        }
     }
 
     LaunchedEffect(selectedSubtitle, tracksVersion) {
@@ -694,8 +779,13 @@ private fun SubtitleRow(
 }
 
 @Composable
-private fun EmbedPlayer(sources: EpisodeSources, modifier: Modifier = Modifier) {
+private fun EmbedPlayer(
+    sources: EpisodeSources,
+    onError: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val context = LocalContext.current
+    val currentOnError by rememberUpdatedState(onError)
     val webView = remember {
         WebView(context).apply {
             settings.javaScriptEnabled = true
@@ -703,7 +793,19 @@ private fun EmbedPlayer(sources: EpisodeSources, modifier: Modifier = Modifier) 
             settings.mediaPlaybackRequiresUserGesture = false
             settings.loadsImagesAutomatically = true
             webChromeClient = WebChromeClient()
-            webViewClient = WebViewClient()
+            webViewClient = object : WebViewClient() {
+                override fun onReceivedError(
+                    view: WebView,
+                    request: WebResourceRequest,
+                    error: WebResourceError
+                ) {
+                    if (request.isForMainFrame) {
+                        currentOnError(
+                            error.description.toString().ifBlank { "Embed failed to load" }
+                        )
+                    }
+                }
+            }
         }
     }
 
