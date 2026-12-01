@@ -1,8 +1,6 @@
 package com.skianime.app.data
 
 import android.net.Uri
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -19,10 +17,8 @@ import java.nio.charset.StandardCharsets
  */
 class MegaPlayResolver(private val client: OkHttpClient) {
 
-    suspend fun resolve(embedUrl: String, referer: String): MegaPlayStream =
-        withContext(Dispatchers.IO) { resolveBlocking(embedUrl, referer) }
-
-    private fun resolveBlocking(embedUrl: String, referer: String): MegaPlayStream {
+    /** Blocking; call it from an IO dispatcher. */
+    fun resolve(embedUrl: String, referer: String): MegaPlayStream {
         val uri = runCatching { Uri.parse(embedUrl) }.getOrNull()
         val origin = uri?.let { "${it.scheme}://${it.host}" }
             ?: error("MegaPlay embed host missing")
