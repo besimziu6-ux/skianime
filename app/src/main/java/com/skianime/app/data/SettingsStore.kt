@@ -26,6 +26,10 @@ class SettingsStore(context: Context) {
             ?: ThemeMode.SYSTEM
     )
     private val _dynamicColor = MutableStateFlow(prefs.getBoolean(KEY_DYNAMIC_COLOR, true))
+    private val _audioPreference = MutableStateFlow(
+        AudioPreference.entries.firstOrNull { it.name == prefs.getString(KEY_AUDIO, null) }
+            ?: AudioPreference.SUB
+    )
     private val _searchHistory = MutableStateFlow(loadSearchHistory())
 
     val anilistToken: StateFlow<String> = _anilistToken.asStateFlow()
@@ -35,6 +39,7 @@ class SettingsStore(context: Context) {
     val notificationsEnabled: StateFlow<Boolean> = _notificationsEnabled.asStateFlow()
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
     val dynamicColor: StateFlow<Boolean> = _dynamicColor.asStateFlow()
+    val audioPreference: StateFlow<AudioPreference> = _audioPreference.asStateFlow()
     val searchHistory: StateFlow<List<String>> = _searchHistory.asStateFlow()
 
     fun setAnilistToken(value: String) {
@@ -72,6 +77,11 @@ class SettingsStore(context: Context) {
         _dynamicColor.value = value
     }
 
+    fun setAudioPreference(value: AudioPreference) {
+        prefs.edit().putString(KEY_AUDIO, value.name).apply()
+        _audioPreference.value = value
+    }
+
     fun addSearch(query: String) {
         val text = query.trim()
         if (text.isEmpty()) return
@@ -107,6 +117,7 @@ class SettingsStore(context: Context) {
         const val KEY_NOTIFICATIONS = "notifications_enabled"
         const val KEY_THEME = "theme_mode"
         const val KEY_DYNAMIC_COLOR = "dynamic_color"
+        const val KEY_AUDIO = "audio_preference"
         const val KEY_SEARCH_HISTORY = "search_history"
         const val MAX_SEARCH_HISTORY = 12
     }

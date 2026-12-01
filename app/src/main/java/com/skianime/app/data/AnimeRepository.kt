@@ -10,6 +10,9 @@ class AnimeRepository(
     private val mal: MalApi,
     private val anizone: AniZoneProvider,
     private val anihq: AniHqProvider,
+    private val anilight: AniLightProvider,
+    private val anikoto: AnikotoProvider,
+    private val oneTwoThree: OneTwoThreeAnimeProvider,
     private val settings: SettingsStore
 ) {
     private val animeCache = ConcurrentHashMap<Int, Anime>()
@@ -47,31 +50,69 @@ class AnimeRepository(
     }
 
     private suspend fun fetchEpisodes(anime: Anime): List<Episode> {
-        val zone = runCatching { anizone.episodes(anime) }
-        zone.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return it }
+        val attempts = listOf<Pair<String, suspend () -> List<Episode>>>(
+            "AniZone" to { anizone.episodes(anime) },
+            "AniHQ" to { anihq.episodes(anime) },
+            "AniLight" to { anilight.episodes(anime) },
+            "Anikoto" to { anikoto.episodes(anime) }
+        )
+        val errors = mutableListOf<String>()
+        for ((name, call) in attempts) {
+            val result = runCatching { call() }
+            result.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return it }
+            result.exceptionOrNull()?.message?.let { errors += "$name: $it" }
+        }
 
-        val hq = runCatching { anihq.episodes(anime) }
-        hq.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return it }
+        if ((anime.episodes ?: 0) > 0) {
+            return (1..anime.episodes!!).map { number ->
+                Episode(number = number, animeId = "anilist:${anime.id}")
+            }
+        }
 
-        val details = listOfNotNull(
-            zone.exceptionOrNull()?.let { "AniZone: ${it.message}" },
-            hq.exceptionOrNull()?.let { "AniHQ: ${it.message}" }
-        ).joinToString(" · ")
-        throw IOException(details.ifBlank { "No episodes found for ${anime.displayTitle}" })
+        throw IOException(
+            errors.joinToString(" · ").ifBlank { "No episodes found for ${anime.displayTitle}" }
+        )
     }
 
-    suspend fun sources(anime: Anime, episode: Int): EpisodeSources {
-        val zone = runCatching { anizone.sources(anime, episode) }
-        zone.getOrNull()?.let { return it }
+    suspend fun sources(
+        anime: Anime,
+        episode: Int,
+        audio: AudioPreference = settings.audioPreference.value
+    ): EpisodeSources {
+        val attempts = mutableListOf<Pair<String, suspend () -> EpisodeSources>>()
+        if (audio == AudioPreference.DUB) {
+            attempts += "AniLight" to { anilight.sources(anime, episode, audio) }
+            attempts += "123Anime" to { oneTwoThree.sources(anime, episode, audio) }
+            attempts += "AniHQ" to { anihq.sources(anime, episode, audio) }
+            attempts += "Anikoto" to { anikoto.sources(anime, episode, audio) }
+            attempts += "AniZone" to { anizone.sources(anime, episode) }
+        } else {
+            attempts += "AniZone" to { anizone.sources(anime, episode) }
+            attempts += "AniHQ" to { anihq.sources(anime, episode, audio) }
+            attempts += "AniLight" to { anilight.sources(anime, episode, audio) }
+            attempts += "Anikoto" to { anikoto.sources(anime, episode, audio) }
+            attempts += "123Anime" to { oneTwoThree.sources(anime, episode, audio) }
+        }
 
-        val hq = runCatching { anihq.sources(anime, episode) }
-        hq.getOrNull()?.let { return it }
+        val errors = mutableListOf<String>()
+        var fallback: EpisodeSources? = null
+        for ((name, call) in attempts) {
+            val result = runCatching { call() }
+            val value = result.getOrNull()
+            if (value != null) {
+                if (audio == AudioPreference.SUB || value.audio == audio || value.audio == null) {
+                    return value
+                }
+                if (fallback == null) fallback = value
+            } else {
+                result.exceptionOrNull()?.message?.let { errors += "$name: $it" }
+            }
+        }
 
-        val details = listOfNotNull(
-            zone.exceptionOrNull()?.let { "AniZone: ${it.message}" },
-            hq.exceptionOrNull()?.let { "AniHQ: ${it.message}" }
-        ).joinToString(" · ")
-        throw IOException(details.ifBlank { "Could not resolve episode $episode" })
+        fallback?.let { return it }
+        throw IOException(
+            errors.joinToString(" · ").ifBlank { "Could not resolve episode $episode" }
+        )
     }
 
     suspend fun track(anime: Anime, service: TrackService, status: TrackStatus) {

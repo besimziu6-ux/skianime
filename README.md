@@ -22,8 +22,9 @@ Everything runs on the device. There is no backend and no bundled API keys. Toke
 - Weekly airing calendar grouped by day
 - Search across AniList's catalogue
 - Detail screen with cover, score, genres, and synopsis
-- Episode list resolved on device from AniZone, with AniHQ as a fallback
-- HLS playback with ExoPlayer, including a subtitle picker
+- Episode list resolved on device from five providers, with automatic fallback
+- HLS and MP4 playback with ExoPlayer, including a subtitle picker
+- Sub and dub switching from the player or Settings
 - Continue watching, resume position, playback speed, and next episode
 - Track a title on AniList or MyAnimeList
 - New episode notifications for shows on your AniList watching list
@@ -57,9 +58,13 @@ Tracking uses the service you pick in the "Add to list" dialog. AniList entries 
 
 ## Playback
 
-`AniZoneProvider` searches AniZone by title, matches the best result, reads the show page, and pulls the HLS manifest and subtitle tracks out of the player payload. If that fails, `AniHqProvider` searches AniHQ through its WordPress AJAX endpoint, resolves the series post, reads the episode list, and falls back to the episode's embedded player.
+Five providers are tried in order until one returns a stream. For subbed playback the order is AniZone, AniHQ, AniLight, Anikoto, then 123Anime. For dubs it is AniLight, 123Anime, AniHQ, Anikoto, then AniZone.
 
-AniZone streams play through ExoPlayer with the page sent as `Referer`. Subtitles are attached as separate side-loaded tracks using the same headers, so ASS and SSA files render with their original styling. AniHQ often serves a VOE embed, which needs a browser, so those episodes open in an in-app WebView. AniCrush is not implemented yet.
+`AniZoneProvider` searches AniZone by title, matches the best result, reads the show page, and pulls the HLS manifest and subtitle tracks out of the player payload. `AniHqProvider` uses the WordPress AJAX search, resolves the series post and episode list, and reads the sub or dub embed out of the page. `AniLightProvider` matches on AniList ids, verifies a source session, and resolves MP4 streams plus VTT subtitles through signed tokens. `AnikotoProvider` searches by title, walks the episode and server AJAX endpoints, then decrypts the MegaPlay payload. `OneTwoThreeAnimeProvider` searches the title, requests the episode info, reads the embed page, and resolves the HLS source.
+
+Streams play through ExoPlayer with the provider page sent as `Referer`. Subtitles are side-loaded with the same headers, so external VTT and ASS tracks render as tracks rather than being ignored. AniHQ can still land on a VOE embed, which needs a browser, so those episodes open in an in-app WebView.
+
+The audio preference is stored locally and can be changed from the player or Settings. When a source only has one audio track, the player keeps it and the button still lets you ask for the other, which triggers a reload with the fallback order for that audio.
 
 Streams come from third-party sites. If their markup changes, episode resolution breaks until the provider is updated.
 
@@ -77,8 +82,11 @@ app/src/main/java/com/skianime/app/
     AniListApi.kt        GraphQL queries, list mutations, viewer check, airing list
     MalApi.kt            MAL list updates and viewer check
     AniZoneProvider.kt   title match, episode scrape, HLS extraction
-    AniHqProvider.kt     WordPress search, episode list, embed fallback
-    AnimeRepository.kt   ties the providers together
+    AniHqProvider.kt     WordPress search, episode list, sub/dub embeds
+    AniLightProvider.kt  AniList id match, signed MP4 sources and VTT tracks
+    AnikotoProvider.kt   AJAX episode/server walk, MegaPlay decryption
+    OneTwoThreeAnimeProvider.kt  embed page and HLS resolution
+    AnimeRepository.kt   fallback ordering for episodes and sources
     SettingsStore.kt     token and notification storage
     EpisodeNotifier.kt   new episode checks and notifications
   ui/
@@ -97,6 +105,8 @@ app/src/main/java/com/skianime/app/
 - [x] AniList browsing and search
 - [x] AniZone episode and stream resolution
 - [x] AniHQ fallback provider
+- [x] AniLight, Anikoto, and 123Anime source providers
+- [x] Sub and dub switching
 - [x] AniList and MAL list tracking
 - [x] Trending spotlight carousel
 - [x] New episode notifications
