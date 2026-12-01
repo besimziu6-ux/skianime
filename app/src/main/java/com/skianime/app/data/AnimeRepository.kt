@@ -1,6 +1,7 @@
 package com.skianime.app.data
 
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -13,6 +14,8 @@ class AnimeRepository(
     private val anilight: AniLightProvider,
     private val anikoto: AnikotoProvider,
     private val anicrush: AniCrushProvider,
+    private val kickass: KickAssAnimeProvider,
+    private val anvProvider: AnvProvider,
     private val oneTwoThree: OneTwoThreeAnimeProvider,
     private val settings: SettingsStore
 ) {
@@ -56,7 +59,8 @@ class AnimeRepository(
             "AniHQ" to { anihq.episodes(anime) },
             "AniLight" to { anilight.episodes(anime) },
             "Anikoto" to { anikoto.episodes(anime) },
-            "AniCrush" to { anicrush.episodes(anime) }
+            "AniCrush" to { anicrush.episodes(anime) },
+            "KickAssAnime" to { kickass.episodes(anime) }
         )
         val errors = mutableListOf<String>()
         for ((name, call) in attempts) {
@@ -76,35 +80,28 @@ class AnimeRepository(
         )
     }
 
+    fun sourceOptions(audio: AudioPreference): List<SourceOption> =
+        specs(audio).map { SourceOption(it.id, it.name, it.note) }
+
+    fun sourceName(id: String?): String =
+        id?.let { SOURCE_NAMES[it] } ?: ""
+
     suspend fun sources(
         anime: Anime,
         episode: Int,
         audio: AudioPreference = settings.audioPreference.value,
-        exclude: Set<String> = emptySet()
+        exclude: Set<String> = emptySet(),
+        preferred: String? = null
     ): EpisodeSources {
-        val attempts = mutableListOf<Pair<String, suspend () -> EpisodeSources>>()
-        if (audio == AudioPreference.DUB) {
-            attempts += "AniLight" to { anilight.sources(anime, episode, audio) }
-            attempts += "123Anime" to { oneTwoThree.sources(anime, episode, audio) }
-            attempts += "AniHQ" to { anihq.sources(anime, episode, audio) }
-            attempts += "Anikoto" to { anikoto.sources(anime, episode, audio) }
-            attempts += "AniCrush" to { anicrush.sources(anime, episode, audio) }
-            attempts += "AniZone" to { anizone.sources(anime, episode, audio) }
-        } else {
-            attempts += "AniZone" to { anizone.sources(anime, episode, audio) }
-            attempts += "AniHQ" to { anihq.sources(anime, episode, audio) }
-            attempts += "AniLight" to { anilight.sources(anime, episode, audio) }
-            attempts += "Anikoto" to { anikoto.sources(anime, episode, audio) }
-            attempts += "AniCrush" to { anicrush.sources(anime, episode, audio) }
-            attempts += "123Anime" to { oneTwoThree.sources(anime, episode, audio) }
-        }
+        val attempts = specs(audio)
+            .filterNot { it.id in exclude }
+            .sortedByDescending { it.id == preferred }
 
         val errors = mutableListOf<String>()
         var fallback: EpisodeSources? = null
         var embedFallback: EpisodeSources? = null
-        for ((name, call) in attempts) {
-            if (name in exclude) continue
-            val result = runCatching { call() }
+        for (spec in attempts) {
+            val result = runCatching { spec.call(anime, episode) }
             val value = result.getOrNull()
             if (value != null) {
                 val audioMatches =
@@ -118,7 +115,7 @@ class AnimeRepository(
                     embedFallback = value
                 }
             } else {
-                result.exceptionOrNull()?.message?.let { errors += "$name: $it" }
+                result.exceptionOrNull()?.message?.let { errors += "${spec.name}: $it" }
             }
         }
 
@@ -130,6 +127,67 @@ class AnimeRepository(
         throw IOException(
             errors.joinToString(" · ").ifBlank { "Could not resolve episode $episode" }
         )
+    }
+
+    /** Resolves one source and times it, for the player's source picker. */
+    suspend fun probe(
+        anime: Anime,
+        episode: Int,
+        audio: AudioPreference,
+        id: String
+    ): SourceStatus {
+        val spec = specs(audio).firstOrNull { it.id == id }
+            ?: return SourceStatus(
+                SourceOption(id, id, ""),
+                ProbeState.FAILED,
+                null,
+                "Unknown source"
+            )
+        val option = SourceOption(spec.id, spec.name, spec.note)
+        val started = System.currentTimeMillis()
+        val value = withTimeoutOrNull(PROBE_TIMEOUT) {
+            runCatching { spec.call(anime, episode) }.getOrNull()
+        }
+        val elapsed = System.currentTimeMillis() - started
+        return when {
+            value == null -> SourceStatus(option, ProbeState.FAILED, elapsed, "No stream")
+            value.kind == PlaybackKind.EMBED ->
+                SourceStatus(option, ProbeState.EMBED, elapsed, "Web player only")
+            else -> SourceStatus(option, ProbeState.READY, elapsed, null)
+        }
+    }
+
+    private fun specs(audio: AudioPreference): List<ProviderSpec> {
+        val zone = ProviderSpec("AniZone", "AniZone", "HLS · biggest library") {
+                anime, episode -> anizone.sources(anime, episode, audio)
+        }
+        val hq = ProviderSpec("AniHQ", "AniHQ", "Sub & dub · WordPress") {
+                anime, episode -> anihq.sources(anime, episode, audio)
+        }
+        val light = ProviderSpec("AniLight", "AniLight", "MP4 · signed tokens") {
+                anime, episode -> anilight.sources(anime, episode, audio)
+        }
+        val koto = ProviderSpec("Anikoto", "Anikoto", "MegaPlay") {
+                anime, episode -> anikoto.sources(anime, episode, audio)
+        }
+        val crush = ProviderSpec("AniCrush", "AniCrush", "MegaPlay · MAL ids") {
+                anime, episode -> anicrush.sources(anime, episode, audio)
+        }
+        val kaa = ProviderSpec("KickAssAnime", "KickAssAnime", "KAA · direct HLS") {
+                anime, episode -> kickass.sources(anime, episode, audio)
+        }
+        val anv = ProviderSpec("ANV", "ANV", "AniList ids · soft subs") {
+                anime, episode -> anvProvider.sources(anime, episode, audio)
+        }
+        val three = ProviderSpec("123Anime", "123Anime", "EchoVideo") {
+                anime, episode -> oneTwoThree.sources(anime, episode, audio)
+        }
+
+        return if (audio == AudioPreference.DUB) {
+            listOf(light, three, hq, koto, crush, kaa, anv, zone)
+        } else {
+            listOf(zone, hq, light, koto, crush, kaa, anv, three)
+        }
     }
 
     suspend fun track(anime: Anime, service: TrackService, status: TrackStatus) {
@@ -158,3 +216,38 @@ class AnimeRepository(
         TrackService.MAL -> mal.viewerName()
     }
 }
+
+private data class ProviderSpec(
+    val id: String,
+    val name: String,
+    val note: String,
+    val call: suspend (Anime, Int) -> EpisodeSources
+)
+
+data class SourceOption(
+    val id: String,
+    val name: String,
+    val note: String
+)
+
+enum class ProbeState { CHECKING, READY, EMBED, FAILED }
+
+data class SourceStatus(
+    val option: SourceOption,
+    val state: ProbeState,
+    val latencyMs: Long?,
+    val message: String?
+)
+
+private val SOURCE_NAMES = mapOf(
+    "AniZone" to "AniZone",
+    "AniHQ" to "AniHQ",
+    "AniLight" to "AniLight",
+    "Anikoto" to "Anikoto",
+    "AniCrush" to "AniCrush",
+    "KickAssAnime" to "KickAssAnime",
+    "ANV" to "ANV",
+    "123Anime" to "123Anime"
+)
+
+private const val PROBE_TIMEOUT = 20_000L

@@ -22,7 +22,8 @@ Everything runs on the device. There is no backend and no bundled API keys. Toke
 - Weekly airing calendar grouped by day
 - Search across AniList's catalogue
 - Detail screen with cover, score, genres, and synopsis
-- Episode list resolved on device from six providers, with automatic fallback
+- Episode list resolved on device from eight providers, with automatic fallback
+- Source picker in the player, showing each provider's name and how long it took to resolve
 - HLS and MP4 playback with ExoPlayer, including a subtitle picker
 - Sub and dub switching from the player or Settings
 - Automatic fallback to the next source when playback errors or never starts
@@ -64,9 +65,9 @@ Tracking uses the service you pick in the "Add to list" dialog. AniList entries 
 
 ## Playback
 
-Six providers are tried in order until one returns a stream. For subbed playback the order is AniZone, AniHQ, AniLight, Anikoto, AniCrush, then 123Anime. For dubs it is AniLight, 123Anime, AniHQ, Anikoto, AniCrush, then AniZone. A provider that can only offer a browser player page is held back until every provider with a direct stream has been tried.
+Eight providers are tried in order until one returns a stream. For subbed playback the order is AniZone, AniHQ, AniLight, Anikoto, AniCrush, KickAssAnime, ANV, then 123Anime. For dubs it is AniLight, 123Anime, AniHQ, Anikoto, AniCrush, KickAssAnime, ANV, then AniZone. A provider that can only offer a browser player page is held back until every provider with a direct stream has been tried. The player's source picker can pin any of them, and it times each one so slow or broken sources are visible before you switch.
 
-`AniZoneProvider` searches AniZone by title, matches the best result, reads the show page, and pulls the HLS manifest and subtitle tracks out of the player payload. `AniHqProvider` uses the WordPress AJAX search, resolves the series post and episode list, and reads the sub or dub embed out of the page. `AniLightProvider` matches on AniList ids, verifies a source session, and resolves MP4 streams plus VTT subtitles through signed tokens. `AnikotoProvider` searches by title, walks the episode and server AJAX endpoints, then decrypts the MegaPlay payload. `AniCrushProvider` looks the title up in AniCrush's catalogue API to get its MyAnimeList id and plays it through MegaPlay. `OneTwoThreeAnimeProvider` searches the title, requests the episode info, reads the embed page, and resolves the HLS source. `MegaPlayResolver` holds the MegaPlay decoding shared by Anikoto and AniCrush.
+`AniZoneProvider` searches AniZone by title, matches the best result, reads the show page, and pulls the HLS manifest and subtitle tracks out of the player payload. `AniHqProvider` uses the WordPress AJAX search, resolves the series post and episode list, and reads the sub or dub embed out of the page. `AniLightProvider` matches on AniList ids, verifies a source session, and resolves MP4 streams plus VTT subtitles through signed tokens. `AnikotoProvider` searches by title, walks the episode and server AJAX endpoints, then decrypts the MegaPlay payload. `AniCrushProvider` looks the title up in AniCrush's catalogue API to get its MyAnimeList id and plays it through MegaPlay. `OneTwoThreeAnimeProvider` searches the title, requests the episode info, reads the embed page, and resolves the HLS source. `MegaPlayResolver` holds the MegaPlay decoding shared by Anikoto and AniCrush. `KickAssAnimeProvider` uses the KAA JSON API for search, episode lists and its HLS manifests. `AnvProvider` posts the AniList id to ANV and reads the sub or dub variants, including their subtitle tracks.
 
 Streams play through ExoPlayer with the provider page sent as `Referer`. Subtitles are side-loaded with the same headers, so external VTT and ASS tracks render as tracks rather than being ignored. When a provider hands back a player page instead of a file, `EmbedResolver` opens the page, pulls the direct HLS or MP4 out of it, and verifies the manifest before playback. A page that cannot be resolved falls back to an in-app WebView, and the next provider is tried first.
 
