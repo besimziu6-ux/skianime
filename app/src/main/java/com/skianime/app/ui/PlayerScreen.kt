@@ -745,7 +745,7 @@ private fun VideoPlayer(
 
         val subtitleConfigs = sources.subtitles.mapIndexed { index, subtitle ->
             MediaItem.SubtitleConfiguration.Builder(
-                Uri.parse(relayMediaUrl(subtitle.url, sources.pageUrl, relayUrl))
+                Uri.parse(relayMediaUrl(subtitle.url, sources.pageUrl, relayUrl, relayToken))
             )
                 .setId("sub-$index")
                 .setMimeType(subtitleMime(subtitle))
@@ -756,7 +756,7 @@ private fun VideoPlayer(
         }
 
         val item = MediaItem.Builder()
-            .setUri(relayMediaUrl(sources.url, sources.pageUrl, relayUrl))
+            .setUri(relayMediaUrl(sources.url, sources.pageUrl, relayUrl, relayToken))
             .setSubtitleConfigurations(subtitleConfigs)
             .build()
 
@@ -1365,8 +1365,8 @@ private fun EmbedPlayer(
 private fun speedLabel(speed: Float): String =
     if (speed == speed.toInt().toFloat()) "${speed.toInt()}x" else "${speed}x"
 
-private fun relayMediaUrl(url: String, referer: String, relayUrl: String): String {
-    if (relayUrl.isBlank()) return url
+private fun relayMediaUrl(url: String, referer: String, relayUrl: String, relayToken: String): String {
+    if (relayUrl.isBlank() || relayToken.isBlank()) return url
     val relay = runCatching { Uri.parse(relayUrl) }.getOrNull() ?: return url
     return relay.buildUpon()
         .appendQueryParameter("url", url)

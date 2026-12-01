@@ -30,7 +30,8 @@ class SettingsStore(context: Context) {
         AudioPreference.entries.firstOrNull { it.name == prefs.getString(KEY_AUDIO, null) }
             ?: AudioPreference.SUB
     )
-    private val _playbackRelayUrl = MutableStateFlow(prefs.getString(KEY_RELAY_URL, "").orEmpty())
+    private val _playbackRelayUrl =
+        MutableStateFlow(prefs.getString(KEY_RELAY_URL, DEFAULT_RELAY_URL).orEmpty())
     private val _playbackRelayToken = MutableStateFlow(prefs.getString(KEY_RELAY_TOKEN, "").orEmpty())
     private val _searchHistory = MutableStateFlow(loadSearchHistory())
 
@@ -133,6 +134,7 @@ class SettingsStore(context: Context) {
         const val KEY_AUDIO = "audio_preference"
         const val KEY_RELAY_URL = "playback_relay_url"
         const val KEY_RELAY_TOKEN = "playback_relay_token"
+        const val DEFAULT_RELAY_URL = "https://skianime.pages.dev/api/proxy"
         const val KEY_SEARCH_HISTORY = "search_history"
         const val MAX_SEARCH_HISTORY = 12
     }

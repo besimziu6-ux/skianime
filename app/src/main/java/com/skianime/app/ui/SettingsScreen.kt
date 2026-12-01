@@ -206,7 +206,7 @@ fun SettingsScreen(container: AppContainer) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "Optional Cloudflare Pages relay for streams that fail direct playback. Leave blank to connect directly.",
+                    "The production relay URL is prefilled. Add its token to enable relay playback, or clear both fields for direct playback.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
