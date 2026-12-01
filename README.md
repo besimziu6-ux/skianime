@@ -27,6 +27,8 @@ Everything runs on the device. There is no backend and no bundled API keys. Toke
 - Episode list resolved on device from eight providers, with automatic fallback
 - Source picker in the player, showing each provider's name and how long it took to resolve
 - HLS and MP4 playback with ExoPlayer, including a subtitle picker
+- Video quality selection when a stream provides multiple resolutions
+- Double-tap five-second seeking and right-side press-and-hold 2x playback
 - Sub and dub switching from the player or Settings
 - Automatic fallback to the next source when playback errors or never starts
 - Update checks against GitHub releases, with download and install from Settings
