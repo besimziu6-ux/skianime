@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="design/skianime-mark.svg" width="96" height="96" alt="skianime S/play logo">
+
 # skianime
 
 An Android app for finding anime, keeping a watchlist, and watching episodes.
@@ -33,6 +35,7 @@ Everything runs on the device. There is no backend and no bundled API keys. Toke
 - New episode notifications for shows on your AniList watching list
 - Material 3 UI with light, dark, and system theme modes, plus Material You dynamic color on Android 12+
 - Artwork cards, a rose accent palette, and grouped Settings with optional account help
+- S/play branding with adaptive launcher icons and Android 13+ themed icon support
 - Player opens in landscape and hides system bars while it runs
 - Subtitle picker with an off switch, defaulting to the English track
 - Navigation rail on tablets and an Android TV launcher entry with remote-friendly focus
@@ -54,6 +57,8 @@ sdk.dir=/path/to/Android/Sdk
 ```
 
 Builds use the committed key at `keystore/skianime.jks` so APKs from different CI runs share a signature and can update each other. The key is public and only meant to keep hobby builds installable; it is not a secret.
+
+GitHub Actions builds the signed release APK on pushes to `main`. Download it from the `skianime-universal-release` artifact in the Android workflow. Published APKs are attached to GitHub releases for the in-app updater.
 
 ## Accounts
 

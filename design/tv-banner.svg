@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180">
+  <rect width="320" height="180" fill="#0A0709"/>
+  <g transform="translate(32 54) scale(1.5)">
+    <path fill="#FF6E9C" d="M14 2H34C40.6 2 46 7.4 46 14V34C46 40.6 40.6 46 34 46H14C7.4 46 2 40.6 2 34V14C2 7.4 7.4 2 14 2Z"/>
+    <path fill="#3B0018" fill-rule="evenodd" d="M34 10H21C15 10 11 14 11 20C11 24 13 27 17 29L26 33H14V39H27C33 39 37 35 37 29C37 25 35 22 31 20L22 16H34ZM22 20L30 24.5L22 29Z"/>
+  </g>
+  <g font-family="DejaVu Sans" font-size="32" font-weight="bold">
+    <text x="118" y="101" fill="#F3E6EA">ski</text>
+    <text x="164" y="101" fill="#FF6E9C">anime</text>
+  </g>
+</svg>
