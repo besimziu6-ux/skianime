@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.net.Uri
+import android.view.GestureDetector
+import android.view.MotionEvent
 import android.view.View
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -21,6 +23,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,6 +35,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -130,6 +135,9 @@ fun PlayerScreen(
     var restartToken by remember { mutableIntStateOf(0) }
     var speedIndex by remember { mutableIntStateOf(2) }
     var controlsVisible by remember { mutableStateOf(true) }
+    var videoQualities by remember { mutableStateOf<List<VideoQualityOption>>(emptyList()) }
+    var selectedVideoQualityId by remember(animeId, episode) { mutableStateOf<String?>(null) }
+    var showQualitySheet by remember { mutableStateOf(false) }
     var preferredProvider by remember(animeId, episode) { mutableStateOf<String?>(null) }
     var showSourceSheet by remember { mutableStateOf(false) }
     var sourceStatuses by remember(animeId, episode) {
@@ -182,6 +190,11 @@ fun PlayerScreen(
             error = it.message ?: "Could not load stream"
             loading = false
         }
+    }
+
+    LaunchedEffect(sources) {
+        selectedVideoQualityId = null
+        videoQualities = emptyList()
     }
 
     LaunchedEffect(showSourceSheet, audioPreference) {
@@ -246,6 +259,8 @@ fun PlayerScreen(
                         sources = current,
                         selectedSubtitle = selectedSubtitle,
                         playbackSpeed = PLAYBACK_SPEEDS[speedIndex],
+                        selectedVideoQualityId = selectedVideoQualityId,
+                        onVideoQualitiesChanged = { videoQualities = it },
                         resumePositionMs = container.watch.resumePosition(animeId, episode),
                         restartToken = restartToken,
                         onControlsVisible = { controlsVisible = it },
@@ -430,6 +445,24 @@ fun PlayerScreen(
                     }
                     Spacer(Modifier.width(8.dp))
                 }
+                if (directPlayback && videoQualities.size > 1) {
+                    Surface(
+                        onClick = { showQualitySheet = true },
+                        shape = RoundedCornerShape(50),
+                        color = Color.Black.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f))
+                    ) {
+                        Text(
+                            text = videoQualities.firstOrNull {
+                                it.id == selectedVideoQualityId
+                            }?.label ?: "Auto",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                }
                 if (subtitles.isNotEmpty() && directPlayback) {
                     SubtitleButton(
                         selected = selectedSubtitle,
@@ -439,6 +472,18 @@ fun PlayerScreen(
             }
         }
         }
+    }
+
+    if (showQualitySheet) {
+        QualitySheet(
+            qualities = videoQualities,
+            selectedId = selectedVideoQualityId,
+            onSelect = { id ->
+                selectedVideoQualityId = id
+                showQualitySheet = false
+            },
+            onDismiss = { showQualitySheet = false }
+        )
     }
 
     if (showSourceSheet) {
@@ -569,6 +614,8 @@ private fun VideoPlayer(
     sources: EpisodeSources,
     selectedSubtitle: Subtitle?,
     playbackSpeed: Float,
+    selectedVideoQualityId: String?,
+    onVideoQualitiesChanged: (List<VideoQualityOption>) -> Unit,
     resumePositionMs: Long,
     restartToken: Int,
     onControlsVisible: (Boolean) -> Unit,
@@ -598,9 +645,13 @@ private fun VideoPlayer(
     var tracksVersion by remember { mutableIntStateOf(0) }
     var renderedFrame by remember { mutableStateOf(false) }
     var failureReported by remember { mutableStateOf(false) }
+    var holdFastForward by remember { mutableStateOf(false) }
+    var seekDirection by remember { mutableIntStateOf(0) }
+    var seekCueToken by remember { mutableIntStateOf(0) }
     val currentOnError by rememberUpdatedState(onError)
     val currentOnFinished by rememberUpdatedState(onFinished)
     val currentOnProgress by rememberUpdatedState(onProgress)
+    val currentOnVideoQualitiesChanged by rememberUpdatedState(onVideoQualitiesChanged)
     val currentSources by rememberUpdatedState(sources)
     val currentOnControlsVisible by rememberUpdatedState(onControlsVisible)
 
@@ -608,6 +659,7 @@ private fun VideoPlayer(
         val listener = object : Player.Listener {
             override fun onTracksChanged(tracks: Tracks) {
                 tracksVersion++
+                currentOnVideoQualitiesChanged(videoQualityOptions(tracks))
                 if (!failureReported && tracks.groups.isNotEmpty() &&
                     exoPlayer.playbackState == Player.STATE_READY &&
                     currentSources.kind != PlaybackKind.EMBED &&
@@ -642,8 +694,10 @@ private fun VideoPlayer(
         }
     }
 
-    LaunchedEffect(playbackSpeed) {
-        exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
+    LaunchedEffect(playbackSpeed, holdFastForward) {
+        exoPlayer.playbackParameters = PlaybackParameters(
+            if (holdFastForward) FAST_FORWARD_SPEED else playbackSpeed
+        )
     }
 
     LaunchedEffect(Unit) {
@@ -729,33 +783,167 @@ private fun VideoPlayer(
         applySubtitleSelection(exoPlayer, sources.subtitles, selectedSubtitle)
     }
 
+    LaunchedEffect(selectedVideoQualityId, tracksVersion) {
+        applyVideoQualitySelection(exoPlayer, selectedVideoQualityId)
+    }
+
     LaunchedEffect(sources.audio, tracksVersion) {
         applyAudioSelection(exoPlayer, sources.audio)
     }
 
-    AndroidView(
-        factory = { ctx ->
-            PlayerView(ctx).apply {
-                player = exoPlayer
-                useController = true
-                keepScreenOn = true
-                setShowSubtitleButton(false)
-                setShowNextButton(false)
-                setShowPreviousButton(false)
-                setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
-                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                controllerShowTimeoutMs = 4000
-                controllerHideOnTouch = true
-                setControllerVisibilityListener(
-                    PlayerView.ControllerVisibilityListener { visibility ->
-                        currentOnControlsVisible(visibility == View.VISIBLE)
+    LaunchedEffect(seekCueToken) {
+        if (seekCueToken == 0) return@LaunchedEffect
+        delay(SEEK_CUE_DURATION_MS)
+        seekDirection = 0
+    }
+
+    Box(modifier = modifier) {
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    val gestures = GestureDetector(
+                        ctx,
+                        object : GestureDetector.SimpleOnGestureListener() {
+                            override fun onDown(event: MotionEvent): Boolean = true
+
+                            override fun onDoubleTap(event: MotionEvent): Boolean {
+                                val direction = if (event.x < width / 2f) -1 else 1
+                                val target = (exoPlayer.currentPosition + direction * SEEK_STEP_MS)
+                                    .coerceAtLeast(0L)
+                                val duration = exoPlayer.duration
+                                exoPlayer.seekTo(
+                                    if (duration > 0L && duration != C.TIME_UNSET) {
+                                        target.coerceAtMost(duration)
+                                    } else {
+                                        target
+                                    }
+                                )
+                                seekDirection = direction
+                                seekCueToken++
+                                return true
+                            }
+
+                            override fun onLongPress(event: MotionEvent) {
+                                if (event.x >= width / 2f) holdFastForward = true
+                            }
+                        }
+                    )
+
+                    setOnTouchListener { _, event ->
+                        gestures.onTouchEvent(event)
+                        if (event.actionMasked == MotionEvent.ACTION_UP ||
+                            event.actionMasked == MotionEvent.ACTION_CANCEL
+                        ) {
+                            holdFastForward = false
+                        }
+                        false
                     }
+
+                    player = exoPlayer
+                    useController = true
+                    keepScreenOn = true
+                    setShowSubtitleButton(false)
+                    setShowNextButton(false)
+                    setShowPreviousButton(false)
+                    setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    controllerShowTimeoutMs = 4000
+                    controllerHideOnTouch = true
+                    setControllerVisibilityListener(
+                        PlayerView.ControllerVisibilityListener { visibility ->
+                            currentOnControlsVisible(visibility == View.VISIBLE)
+                        }
+                    )
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+
+        if (holdFastForward || seekDirection != 0) {
+            Surface(
+                modifier = Modifier
+                    .align(
+                        if (holdFastForward || seekDirection > 0) {
+                            Alignment.CenterEnd
+                        } else {
+                            Alignment.CenterStart
+                        }
+                    )
+                    .padding(horizontal = 32.dp),
+                shape = CircleShape,
+                color = Color.Black.copy(alpha = 0.6f),
+                contentColor = Color.White
+            ) {
+                Text(
+                    text = if (holdFastForward) "2x" else if (seekDirection > 0) "+5 sec" else "−5 sec",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
                 )
             }
-        },
-        modifier = modifier
-    )
+        }
+    }
 }
+
+private fun videoQualityOptions(tracks: Tracks): List<VideoQualityOption> =
+    tracks.groups.flatMapIndexed { groupIndex, group ->
+        if (group.type != C.TRACK_TYPE_VIDEO) return@flatMapIndexed emptyList()
+        (0 until group.length).mapNotNull { trackIndex ->
+            if (!group.isTrackSupported(trackIndex)) return@mapNotNull null
+            val format = group.getTrackFormat(trackIndex)
+            val height = format.height
+            if (height <= 0) return@mapNotNull null
+            VideoQualityOption(
+                id = "$groupIndex:$trackIndex",
+                groupIndex = groupIndex,
+                trackIndex = trackIndex,
+                height = height,
+                bitrate = format.bitrate.coerceAtLeast(0)
+            )
+        }
+    }
+        .groupBy { it.height }
+        .values
+        .mapNotNull { options -> options.maxByOrNull { it.bitrate } }
+        .sortedByDescending { it.height }
+
+private fun applyVideoQualitySelection(player: ExoPlayer, selectedId: String?) {
+    val builder = player.trackSelectionParameters.buildUpon()
+        .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+    if (selectedId == null) {
+        player.trackSelectionParameters = builder.build()
+        return
+    }
+
+    val option = videoQualityOptions(player.currentTracks)
+        .firstOrNull { it.id == selectedId }
+    if (option == null) {
+        player.trackSelectionParameters = builder.build()
+        return
+    }
+    val group = player.currentTracks.groups.getOrNull(option.groupIndex)
+    if (group == null) {
+        player.trackSelectionParameters = builder.build()
+        return
+    }
+    builder.setOverrideForType(
+        TrackSelectionOverride(group.mediaTrackGroup, option.trackIndex)
+    )
+    player.trackSelectionParameters = builder.build()
+}
+
+private data class VideoQualityOption(
+    val id: String,
+    val groupIndex: Int,
+    val trackIndex: Int,
+    val height: Int,
+    val bitrate: Int
+) {
+    val label: String get() = "${height}p"
+}
+
+private const val SEEK_STEP_MS = 5_000L
+private const val SEEK_CUE_DURATION_MS = 700L
+private const val FAST_FORWARD_SPEED = 2f
 
 private fun applyAudioSelection(player: ExoPlayer, audio: AudioPreference?) {
     if (audio == null) return
@@ -834,28 +1022,94 @@ private fun SourceSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
-        Column(
-            Modifier
+        LazyColumn(
+            modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(bottom = 16.dp)
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(bottom = 16.dp)
         ) {
-            Text(
-                text = "Sources",
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
-            )
-            Text(
-                text = "Times show how long each source took to hand back a stream.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)
-            )
-            statuses.forEach { status ->
+            item {
+                Text(
+                    text = "Sources",
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+                )
+            }
+            item {
+                Text(
+                    text = "Times show how long each source took to hand back a stream.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)
+                )
+            }
+            items(statuses, key = { it.option.id }) { status ->
                 SourceRow(
                     status = status,
                     playing = status.option.id == current,
                     onClick = { onSelect(status.option.id) }
+                )
+            }
+        }
+    }
+}
+
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QualitySheet(
+    qualities: List<VideoQualityOption>,
+    selectedId: String?,
+    onSelect: (String?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(bottom = 16.dp)
+        ) {
+            item {
+                Text(
+                    text = "Video quality",
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+                )
+            }
+            item {
+                QualityRow("Auto", selected = selectedId == null) { onSelect(null) }
+            }
+            items(qualities, key = { it.id }) { quality ->
+                QualityRow(quality.label, selected = selectedId == quality.id) {
+                    onSelect(quality.id)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QualityRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer
+        else Color.Transparent,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            if (selected) {
+                Icon(
+                    Icons.Default.Check,
+                    contentDescription = "Selected",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
