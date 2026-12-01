@@ -379,6 +379,7 @@ fun PlayerScreen(
                                 )
                             )
                         )
+                )
                 }
                 Row(
                     modifier = Modifier
