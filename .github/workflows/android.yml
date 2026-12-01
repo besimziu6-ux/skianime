@@ -35,12 +35,12 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Build debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+      - name: Build release APK
+        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v5
         with:
-          name: skianime-debug
-          path: app/build/outputs/apk/debug/*.apk
+          name: skianime-universal-release
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
