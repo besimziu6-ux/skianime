@@ -77,7 +77,8 @@ class AnimeRepository(
     suspend fun sources(
         anime: Anime,
         episode: Int,
-        audio: AudioPreference = settings.audioPreference.value
+        audio: AudioPreference = settings.audioPreference.value,
+        exclude: Set<String> = emptySet()
     ): EpisodeSources {
         val attempts = mutableListOf<Pair<String, suspend () -> EpisodeSources>>()
         if (audio == AudioPreference.DUB) {
@@ -85,9 +86,9 @@ class AnimeRepository(
             attempts += "123Anime" to { oneTwoThree.sources(anime, episode, audio) }
             attempts += "AniHQ" to { anihq.sources(anime, episode, audio) }
             attempts += "Anikoto" to { anikoto.sources(anime, episode, audio) }
-            attempts += "AniZone" to { anizone.sources(anime, episode) }
+            attempts += "AniZone" to { anizone.sources(anime, episode, audio) }
         } else {
-            attempts += "AniZone" to { anizone.sources(anime, episode) }
+            attempts += "AniZone" to { anizone.sources(anime, episode, audio) }
             attempts += "AniHQ" to { anihq.sources(anime, episode, audio) }
             attempts += "AniLight" to { anilight.sources(anime, episode, audio) }
             attempts += "Anikoto" to { anikoto.sources(anime, episode, audio) }
@@ -97,6 +98,7 @@ class AnimeRepository(
         val errors = mutableListOf<String>()
         var fallback: EpisodeSources? = null
         for ((name, call) in attempts) {
+            if (name in exclude) continue
             val result = runCatching { call() }
             val value = result.getOrNull()
             if (value != null) {
@@ -110,6 +112,9 @@ class AnimeRepository(
         }
 
         fallback?.let { return it }
+        if (errors.isEmpty() && exclude.isNotEmpty()) {
+            throw IOException("Every source failed for episode $episode")
+        }
         throw IOException(
             errors.joinToString(" · ").ifBlank { "Could not resolve episode $episode" }
         )

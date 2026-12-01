@@ -15,6 +15,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -26,7 +27,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -37,10 +40,13 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skianime.app.AppContainer
+import com.skianime.app.BuildConfig
 import com.skianime.app.data.AudioPreference
 import com.skianime.app.data.ThemeMode
 import com.skianime.app.data.TrackService
+import com.skianime.app.data.UpdateInfo
 import kotlinx.coroutines.launch
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,8 +64,39 @@ fun SettingsScreen(container: AppContainer) {
     var malInput by remember(savedMal) { mutableStateOf(savedMal) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
+    var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
+    var updateFile by remember { mutableStateOf<File?>(null) }
+    var updateStatus by remember { mutableStateOf<String?>(null) }
+    var updateChecking by remember { mutableStateOf(false) }
+    var updateDownloading by remember { mutableStateOf(false) }
+    var updateProgress by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
+
+    fun checkForUpdates(manual: Boolean) {
+        if (updateChecking || updateDownloading) return
+        scope.launch {
+            updateChecking = true
+            if (manual) updateStatus = null
+            runCatching { container.updates.check() }
+                .onSuccess { info ->
+                    updateInfo = info
+                    updateStatus = if (info == null) {
+                        "You're on the latest version (${BuildConfig.VERSION_NAME})."
+                    } else {
+                        "Version ${info.version} is available."
+                    }
+                }
+                .onFailure {
+                    if (manual) updateStatus = "Update check failed: ${it.message}"
+                }
+            updateChecking = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        checkForUpdates(false)
+    }
 
     Scaffold(
         topBar = { TopAppBar(title = { Text("Settings") }) }
@@ -265,6 +302,97 @@ fun SettingsScreen(container: AppContainer) {
             }
             TextButton(onClick = { container.checkNewEpisodesNow() }) {
                 Text("Check now")
+            }
+
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+
+            Text("Updates", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Installed version ${BuildConfig.VERSION_NAME}. Updates come from GitHub releases and are installed by Android.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            when {
+                updateDownloading -> {
+                    LinearProgressIndicator(
+                        progress = { updateProgress / 100f },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        "Downloading $updateProgress%",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                updateFile != null -> Button(
+                    onClick = {
+                        val started = container.updates.install(updateFile!!)
+                        if (!started) {
+                            updateStatus = "Allow installs from this app, then tap Install again."
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Install ${updateInfo?.version.orEmpty()}".trim())
+                }
+
+                updateInfo != null -> {
+                    Button(
+                        onClick = {
+                            updateInfo?.let { info ->
+                                scope.launch {
+                                    updateDownloading = true
+                                    updateProgress = 0
+                                    runCatching {
+                                        container.updates.download(info) { updateProgress = it }
+                                    }.onSuccess {
+                                        updateFile = it
+                                        updateStatus = "Downloaded. Tap Install to finish."
+                                    }.onFailure {
+                                        updateStatus = "Download failed: ${it.message}"
+                                    }
+                                    updateDownloading = false
+                                }
+                            }
+                        },
+                        enabled = !updateChecking,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Download version ${updateInfo?.version.orEmpty()}".trim())
+                    }
+                    TextButton(
+                        onClick = { checkForUpdates(true) },
+                        enabled = !updateChecking
+                    ) {
+                        Text(if (updateChecking) "Checking" else "Check again")
+                    }
+                }
+
+                else -> Button(
+                    onClick = { checkForUpdates(true) },
+                    enabled = !updateChecking,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (updateChecking) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(if (updateChecking) "Checking" else "Check for updates")
+                }
+            }
+
+            updateStatus?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }

@@ -21,7 +21,11 @@ class AniZoneProvider(private val client: OkHttpClient) {
         found
     }
 
-    suspend fun sources(anime: Anime, episode: Int): EpisodeSources =
+    suspend fun sources(
+        anime: Anime,
+        episode: Int,
+        audio: AudioPreference = AudioPreference.SUB
+    ): EpisodeSources =
         withContext(Dispatchers.IO) {
             val show = resolveShow(anime)
             val pageUrl = "$BASE_URL/anime/${show.slug}/$episode"
@@ -42,7 +46,7 @@ class AniZoneProvider(private val client: OkHttpClient) {
                 qualities = qualities,
                 subtitles = player.subtitles,
                 kind = PlaybackKind.HLS,
-                audio = AudioPreference.SUB,
+                audio = audio,
                 provider = "AniZone"
             )
         }

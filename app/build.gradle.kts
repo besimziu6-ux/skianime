@@ -15,12 +15,32 @@ android {
         applicationId = "com.skianime.app"
         minSdk = 25
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "0.6.0"
+    }
+
+    signingConfigs {
+        create("skianime") {
+            storeFile = rootProject.file("keystore/skianime.jks")
+            storePassword = "skianime"
+            keyAlias = "skianime"
+            keyPassword = "skianime"
+        }
+    }
+
+    buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("skianime")
+        }
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("skianime")
+            isMinifyEnabled = false
+        }
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {

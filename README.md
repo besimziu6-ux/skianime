@@ -25,6 +25,8 @@ Everything runs on the device. There is no backend and no bundled API keys. Toke
 - Episode list resolved on device from five providers, with automatic fallback
 - HLS and MP4 playback with ExoPlayer, including a subtitle picker
 - Sub and dub switching from the player or Settings
+- Automatic fallback to the next source when playback errors or never starts
+- Update checks against GitHub releases, with download and install from Settings
 - Continue watching, resume position, playback speed, and next episode
 - Track a title on AniList or MyAnimeList
 - New episode notifications for shows on your AniList watching list
@@ -47,6 +49,8 @@ The SDK path is read from `local.properties` (not committed):
 sdk.dir=/path/to/Android/Sdk
 ```
 
+Builds use the committed key at `keystore/skianime.jks` so APKs from different CI runs share a signature and can update each other. The key is public and only meant to keep hobby builds installable; it is not a secret.
+
 ## Accounts
 
 Both services are optional. Add a token in the Settings tab and the app checks it against the API.
@@ -65,6 +69,8 @@ Five providers are tried in order until one returns a stream. For subbed playbac
 Streams play through ExoPlayer with the provider page sent as `Referer`. Subtitles are side-loaded with the same headers, so external VTT and ASS tracks render as tracks rather than being ignored. AniHQ can still land on a VOE embed, which needs a browser, so those episodes open in an in-app WebView.
 
 The audio preference is stored locally and can be changed from the player or Settings. When a source only has one audio track, the player keeps it and the button still lets you ask for the other, which triggers a reload with the fallback order for that audio.
+
+If a stream returns a player error, reports no video track, or stays black for 15 seconds after the player is ready, the app drops that provider and resolves the next one. Buffering sources get 60 seconds before they count as failed.
 
 Streams come from third-party sites. If their markup changes, episode resolution breaks until the provider is updated.
 
@@ -87,6 +93,7 @@ app/src/main/java/com/skianime/app/
     AnikotoProvider.kt   AJAX episode/server walk, MegaPlay decryption
     OneTwoThreeAnimeProvider.kt  embed page and HLS resolution
     AnimeRepository.kt   fallback ordering for episodes and sources
+    UpdateChecker.kt     GitHub release check, APK download, install intent
     SettingsStore.kt     token and notification storage
     EpisodeNotifier.kt   new episode checks and notifications
   ui/
@@ -107,6 +114,8 @@ app/src/main/java/com/skianime/app/
 - [x] AniHQ fallback provider
 - [x] AniLight, Anikoto, and 123Anime source providers
 - [x] Sub and dub switching
+- [x] Automatic source fallback during playback
+- [x] In-app update checks and APK install
 - [x] AniList and MAL list tracking
 - [x] Trending spotlight carousel
 - [x] New episode notifications
