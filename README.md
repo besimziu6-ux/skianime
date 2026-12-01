@@ -18,9 +18,9 @@ Everything runs on the device. There is no backend and no bundled API keys. Toke
 
 - Seasonal charts from AniList, sorted by popularity
 - Trending spotlight carousel with the top 5 shows, auto-advancing
-- Full catalogue browser with endless scrolling
-- Weekly airing calendar grouped by day
-- Search across AniList's catalogue
+- Full catalogue browser with genre filters, sort options, and endless scrolling
+- Weekly airing calendar with a day picker and local airing times
+- Search across AniList's catalogue, with quick suggestions and a search button
 - Detail screen with cover, score, genres, and synopsis
 - Episode list resolved on device from eight providers, with automatic fallback
 - Source picker in the player, showing each provider's name and how long it took to resolve
@@ -32,6 +32,7 @@ Everything runs on the device. There is no backend and no bundled API keys. Toke
 - Track a title on AniList or MyAnimeList
 - New episode notifications for shows on your AniList watching list
 - Material 3 UI with light, dark, and system theme modes, plus Material You dynamic color on Android 12+
+- Artwork cards, a rose accent palette, and grouped Settings with optional account help
 - Player opens in landscape and hides system bars while it runs
 - Subtitle picker with an off switch, defaulting to the English track
 - Navigation rail on tablets and an Android TV launcher entry with remote-friendly focus
