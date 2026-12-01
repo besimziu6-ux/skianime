@@ -132,7 +132,7 @@ fun PlayerScreen(
     var controlsVisible by remember { mutableStateOf(true) }
     var preferredProvider by remember(animeId, episode) { mutableStateOf<String?>(null) }
     var showSourceSheet by remember { mutableStateOf(false) }
-    var sourceStatuses by remember(animeId, episode, audioPreference) {
+    var sourceStatuses by remember(animeId, episode) {
         mutableStateOf<List<SourceStatus>>(emptyList())
     }
     val audioPreference by container.settings.audioPreference.collectAsStateWithLifecycle()
