@@ -11,7 +11,7 @@ import java.nio.charset.StandardCharsets
  * HLS or progressive URL so the app can play them with ExoPlayer instead of a
  * WebView.
  */
-internal class EmbedResolver(private val client: OkHttpClient) {
+class EmbedResolver(private val client: OkHttpClient) {
 
     fun resolve(embedUrl: String, referer: String): ResolvedStream? =
         resolve(embedUrl, referer, depth = 0, visited = HashSet())
@@ -104,12 +104,14 @@ internal class EmbedResolver(private val client: OkHttpClient) {
             }
             for (match in TRACK_OBJECT.findAll(text)) {
                 val block = match.value
-                val file = STRING_FIELD("file").find(block)?.groupValues?.get(1)?.let(::jsUnescape)
+                val file = STRING_FIELD("file").find(block)
+                    ?.groupValues?.getOrNull(1)?.let(::jsUnescape)
                     ?: continue
                 if (!file.contains(".vtt", ignoreCase = true)) continue
                 if (file.startsWith("data:")) continue
                 val url = absoluteUrl(file.trim(), origin)
-                val label = STRING_FIELD("label").find(block)?.groupValues?.get(1)?.orEmpty()
+                val label = STRING_FIELD("label").find(block)
+                    ?.groupValues?.getOrNull(1).orEmpty()
                 found.putIfAbsent(
                     url,
                     Subtitle(
@@ -217,7 +219,7 @@ internal class EmbedResolver(private val client: OkHttpClient) {
     }
 }
 
-internal data class ResolvedStream(
+data class ResolvedStream(
     val url: String,
     val pageUrl: String,
     val isHls: Boolean,
