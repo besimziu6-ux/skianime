@@ -380,7 +380,6 @@ fun PlayerScreen(
                             )
                         )
                 )
-                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -724,7 +723,7 @@ private fun VideoPlayer(
         }
     }
 
-        LaunchedEffect(sources, restartToken, relayUrl, relayToken) {
+    LaunchedEffect(sources, restartToken, relayUrl, relayToken) {
         renderedFrame = false
         failureReported = false
         val page = Uri.parse(sources.pageUrl)
