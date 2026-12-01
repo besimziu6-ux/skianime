@@ -12,12 +12,15 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.skianime.app.data.AniHqProvider
+import com.skianime.app.data.AniLightProvider
 import com.skianime.app.data.AniListApi
 import com.skianime.app.data.AniZoneProvider
+import com.skianime.app.data.AnikotoProvider
 import com.skianime.app.data.AnimeRepository
 import com.skianime.app.data.EpisodeNotifier
 import com.skianime.app.data.MalApi
 import com.skianime.app.data.NewEpisodeWorker
+import com.skianime.app.data.OneTwoThreeAnimeProvider
 import com.skianime.app.data.SettingsStore
 import com.skianime.app.data.WatchStore
 import okhttp3.OkHttpClient
@@ -77,9 +80,21 @@ class AppContainer(private val context: Context) {
     private val mal = MalApi(client, settings)
     private val anizone = AniZoneProvider(client)
     private val anihq = AniHqProvider(client)
+    private val anilight = AniLightProvider(client)
+    private val anikoto = AnikotoProvider(client)
+    private val oneTwoThree = OneTwoThreeAnimeProvider(client)
 
     val notifier = EpisodeNotifier(context, settings, anilist)
-    val repo = AnimeRepository(anilist, mal, anizone, anihq, settings)
+    val repo = AnimeRepository(
+        anilist = anilist,
+        mal = mal,
+        anizone = anizone,
+        anihq = anihq,
+        anilight = anilight,
+        anikoto = anikoto,
+        oneTwoThree = oneTwoThree,
+        settings = settings
+    )
 
     fun checkNewEpisodesNow() {
         val request = OneTimeWorkRequestBuilder<NewEpisodeWorker>()

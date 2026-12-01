@@ -39,8 +39,14 @@ data class Subtitle(
     val format: String? = null
 )
 
+enum class AudioPreference(val label: String) {
+    SUB("Sub"),
+    DUB("Dub")
+}
+
 enum class PlaybackKind {
     HLS,
+    PROGRESSIVE,
     EMBED
 }
 
@@ -49,7 +55,9 @@ data class EpisodeSources(
     val pageUrl: String,
     val qualities: List<String>,
     val subtitles: List<Subtitle>,
-    val kind: PlaybackKind = PlaybackKind.HLS
+    val kind: PlaybackKind = PlaybackKind.HLS,
+    val audio: AudioPreference? = null,
+    val provider: String? = null
 )
 
 data class TrackedAnime(

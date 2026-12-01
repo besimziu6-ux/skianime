@@ -71,10 +71,13 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.source.SingleSampleMediaSource
 import androidx.media3.ui.PlayerView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skianime.app.AppContainer
 import com.skianime.app.data.Anime
+import com.skianime.app.data.AudioPreference
 import com.skianime.app.data.EpisodeSources
 import com.skianime.app.data.PlaybackKind
 import com.skianime.app.data.Subtitle
@@ -109,6 +112,7 @@ fun PlayerScreen(
     var ended by remember { mutableStateOf(false) }
     var restartToken by remember { mutableIntStateOf(0) }
     var speedIndex by remember { mutableIntStateOf(2) }
+    val audioPreference by container.settings.audioPreference.collectAsStateWithLifecycle()
 
     PlayerWindowEffects()
 
@@ -121,7 +125,7 @@ fun PlayerScreen(
         episodeNumbers.filter { it > episode }.minOrNull()
             ?: anime?.episodes?.takeIf { episode < it }?.let { episode + 1 }
 
-    LaunchedEffect(animeId, episode) {
+    LaunchedEffect(animeId, episode, audioPreference) {
         loading = true
         error = null
         ended = false
@@ -131,7 +135,7 @@ fun PlayerScreen(
             episodeNumbers = runCatching { container.repo.episodes(media) }
                 .getOrDefault(emptyList())
                 .map { it.number }
-            container.repo.sources(media, episode)
+            container.repo.sources(media, episode, audioPreference)
         }.onSuccess {
             sources = it
             subtitles = it.subtitles
@@ -263,7 +267,34 @@ fun PlayerScreen(
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
-                if (sources?.kind == PlaybackKind.HLS) {
+                if (sources != null) {
+                    val actualAudio = sources?.audio ?: audioPreference
+                    Surface(
+                        onClick = {
+                            container.settings.setAudioPreference(
+                                if (audioPreference == AudioPreference.DUB) {
+                                    AudioPreference.SUB
+                                } else {
+                                    AudioPreference.DUB
+                                }
+                            )
+                        },
+                        shape = RoundedCornerShape(50),
+                        color = Color.Black.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f))
+                    ) {
+                        Text(
+                            text = actualAudio.label.uppercase(),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                }
+                val directPlayback = sources?.kind == PlaybackKind.HLS ||
+                    sources?.kind == PlaybackKind.PROGRESSIVE
+                if (directPlayback) {
                     Surface(
                         onClick = {
                             speedIndex = (speedIndex + 1) % PLAYBACK_SPEEDS.size
@@ -281,7 +312,7 @@ fun PlayerScreen(
                     }
                     Spacer(Modifier.width(8.dp))
                 }
-                if (subtitles.isNotEmpty() && sources?.kind == PlaybackKind.HLS) {
+                if (subtitles.isNotEmpty() && directPlayback) {
                     SubtitleButton(
                         selected = selectedSubtitle,
                         onClick = { showSubtitleSheet = true }
@@ -471,15 +502,19 @@ private fun VideoPlayer(
             .setSubtitleConfigurations(subtitleConfigs)
             .build()
 
-        val hls = HlsMediaSource.Factory(dataSourceFactory).createMediaSource(item)
+        val videoSource = if (sources.kind == PlaybackKind.PROGRESSIVE) {
+            ProgressiveMediaSource.Factory(dataSourceFactory).createMediaSource(item)
+        } else {
+            HlsMediaSource.Factory(dataSourceFactory).createMediaSource(item)
+        }
         val subtitleSources = subtitleConfigs.map { config ->
             SingleSampleMediaSource.Factory(dataSourceFactory)
                 .createMediaSource(config, C.TIME_UNSET)
         }
         val mediaSource = if (subtitleSources.isEmpty()) {
-            hls
+            videoSource
         } else {
-            MergingMediaSource(hls, *subtitleSources.toTypedArray())
+            MergingMediaSource(videoSource, *subtitleSources.toTypedArray())
         }
 
         exoPlayer.setMediaSource(mediaSource)
@@ -494,6 +529,10 @@ private fun VideoPlayer(
         applySubtitleSelection(exoPlayer, sources.subtitles, selectedSubtitle)
     }
 
+    LaunchedEffect(sources.audio, tracksVersion) {
+        applyAudioSelection(exoPlayer, sources.audio)
+    }
+
     AndroidView(
         factory = { ctx ->
             PlayerView(ctx).apply {
@@ -505,6 +544,39 @@ private fun VideoPlayer(
         },
         modifier = modifier
     )
+}
+
+private fun applyAudioSelection(player: ExoPlayer, audio: AudioPreference?) {
+    if (audio == null) return
+    val preferred = if (audio == AudioPreference.DUB) {
+        listOf("en", "eng")
+    } else {
+        listOf("ja", "jpn")
+    }
+
+    var matchedGroup: Tracks.Group? = null
+    var matchedIndex = 0
+    for (group in player.currentTracks.groups) {
+        if (group.type != C.TRACK_TYPE_AUDIO) continue
+        for (index in 0 until group.length) {
+            val language = group.getTrackFormat(index).language?.lowercase() ?: continue
+            if (preferred.any { language == it || language.startsWith("$it-") }) {
+                matchedGroup = group
+                matchedIndex = index
+                break
+            }
+        }
+        if (matchedGroup != null) break
+    }
+
+    val builder = player.trackSelectionParameters.buildUpon()
+    val group = matchedGroup
+    if (group != null) {
+        builder.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, matchedIndex))
+    } else {
+        builder.setPreferredAudioLanguage(preferred.first())
+    }
+    player.trackSelectionParameters = builder.build()
 }
 
 private fun applySubtitleSelection(

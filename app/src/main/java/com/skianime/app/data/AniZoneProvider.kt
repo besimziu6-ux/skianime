@@ -41,7 +41,9 @@ class AniZoneProvider(private val client: OkHttpClient) {
                 pageUrl = pageUrl,
                 qualities = qualities,
                 subtitles = player.subtitles,
-                kind = PlaybackKind.HLS
+                kind = PlaybackKind.HLS,
+                audio = AudioPreference.SUB,
+                provider = "AniZone"
             )
         }
 
@@ -52,7 +54,7 @@ class AniZoneProvider(private val client: OkHttpClient) {
             .distinct()
         require(titles.isNotEmpty()) { "Missing anime title" }
 
-        var best: ScoredShow? = null
+        var best: ZoneScoredShow? = null
         for (query in titles.take(5)) {
             val html = runCatching {
                 get("$BASE_URL/anime?search=${encode(query)}")
@@ -60,7 +62,7 @@ class AniZoneProvider(private val client: OkHttpClient) {
 
             for (show in parseSearch(html)) {
                 val score = bestTitleScore(titles, show.titles) + yearBonus(anime.seasonYear, show.year)
-                if (best == null || score > best.score) best = ScoredShow(show, score)
+                if (best == null || score > best.score) best = ZoneScoredShow(show, score)
             }
             if ((best?.score ?: 0.0) >= 0.97) break
         }
@@ -231,5 +233,5 @@ class AniZoneProvider(private val client: OkHttpClient) {
 }
 
 private data class Show(val slug: String, val titles: List<String>, val year: Int?)
-private data class ScoredShow(val show: Show, val score: Double)
+private data class ZoneScoredShow(val show: Show, val score: Double)
 private data class PlayerData(val url: String, val subtitles: List<Subtitle>)

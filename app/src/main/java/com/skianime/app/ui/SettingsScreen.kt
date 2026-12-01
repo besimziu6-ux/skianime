@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skianime.app.AppContainer
+import com.skianime.app.data.AudioPreference
 import com.skianime.app.data.ThemeMode
 import com.skianime.app.data.TrackService
 import kotlinx.coroutines.launch
@@ -51,6 +52,7 @@ fun SettingsScreen(container: AppContainer) {
     val notificationsEnabled by container.settings.notificationsEnabled.collectAsStateWithLifecycle()
     val themeMode by container.settings.themeMode.collectAsStateWithLifecycle()
     val dynamicColor by container.settings.dynamicColor.collectAsStateWithLifecycle()
+    val audioPreference by container.settings.audioPreference.collectAsStateWithLifecycle()
 
     var anilistInput by remember(savedAniList) { mutableStateOf(savedAniList) }
     var malInput by remember(savedMal) { mutableStateOf(savedMal) }
@@ -212,7 +214,31 @@ fun SettingsScreen(container: AppContainer) {
 
             Text("Playback", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Streams are resolved on device from AniZone, with AniHQ as a fallback. If playback fails, the provider may have changed its markup.",
+                "Streams are resolved on device from AniZone, AniHQ, AniLight, Anikoto and 123Anime. If playback fails, the provider may have changed its markup.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                "Audio",
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                AudioPreference.entries.forEachIndexed { index, preference ->
+                    SegmentedButton(
+                        selected = audioPreference == preference,
+                        onClick = { container.settings.setAudioPreference(preference) },
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index,
+                            AudioPreference.entries.size
+                        )
+                    ) {
+                        Text(preference.label)
+                    }
+                }
+            }
+            Text(
+                "Used when a source offers both sub and dub. You can switch it from the player too.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

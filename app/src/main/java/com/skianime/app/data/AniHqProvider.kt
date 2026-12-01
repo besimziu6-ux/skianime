@@ -1,5 +1,6 @@
 package com.skianime.app.data
 
+import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -24,7 +25,11 @@ class AniHqProvider(private val client: OkHttpClient) {
         series.episodes
     }
 
-    suspend fun sources(anime: Anime, episode: Int): EpisodeSources =
+    suspend fun sources(
+        anime: Anime,
+        episode: Int,
+        audio: AudioPreference = AudioPreference.SUB
+    ): EpisodeSources =
         withContext(Dispatchers.IO) {
             val series = resolve(anime)
             val target = series.episodes.firstOrNull { it.number == episode }
@@ -32,16 +37,22 @@ class AniHqProvider(private val client: OkHttpClient) {
             val watchUrl = target.watchUrl ?: error("AniHQ episode $episode has no watch page")
 
             val html = get(watchUrl, referer = watchUrl, accept = "text/html")
-            val embed = watchEmbed(html, watchUrl)
+            val embeds = watchEmbeds(html)
+            val embed = embeds.firstOrNull { it.audio == audio }
+                ?: embeds.firstOrNull { it.audio == null }
+                ?: embeds.firstOrNull()
                 ?: error("AniHQ has no player for episode $episode")
-            val direct = embed.contains(".m3u8", ignoreCase = true)
+            val actualAudio = embed.audio ?: audio
+            val direct = embed.url.contains(".m3u8", ignoreCase = true)
 
             EpisodeSources(
-                url = embed,
+                url = embed.url,
                 pageUrl = watchUrl,
                 qualities = listOf("auto"),
                 subtitles = emptyList(),
-                kind = if (direct) PlaybackKind.HLS else PlaybackKind.EMBED
+                kind = if (direct) PlaybackKind.HLS else PlaybackKind.EMBED,
+                audio = actualAudio,
+                provider = "AniHQ"
             )
         }
 
@@ -292,23 +303,43 @@ class AniHqProvider(private val client: OkHttpClient) {
         for (row in rows) target.putIfAbsent(row.number, row)
     }
 
-    private fun watchEmbed(html: String, referer: String): String? {
-        val embeds = mutableListOf<String>()
+    private fun watchEmbeds(html: String): List<HqEmbed> {
+        val embeds = mutableListOf<HqEmbed>()
+        for (match in EMBED_ID.findAll(html)) {
+            val raw = decodeEntities(match.groupValues[1]).trim()
+            val parts = raw.split(':', limit = 2)
+            if (parts.size != 2) continue
+            val label = decodeBase64(parts[0])
+            val url = decodeBase64(parts[1])
+            if (!url.startsWith("http://") && !url.startsWith("https://")) continue
+            val audio = when {
+                label.contains("dub", ignoreCase = true) -> AudioPreference.DUB
+                label.contains("sub", ignoreCase = true) -> AudioPreference.SUB
+                else -> null
+            }
+            if (embeds.none { it.url == url }) embeds += HqEmbed(url, audio)
+        }
+
         for (match in IFRAME.findAll(html)) {
             val attrs = attributes(match.groupValues[1])
             for (key in listOf("src", "data-src", "data-lazy-src", "data-aniturbo-src")) {
                 val value = attrs[key]?.let(::decodeEntities)?.trim().orEmpty()
                 if (value.isEmpty() || value == "about:blank") continue
                 val url = absoluteUrl(value)
-                if ((url.startsWith("https://") || url.startsWith("http://")) && url !in embeds) {
-                    embeds += url
+                if ((url.startsWith("https://") || url.startsWith("http://")) &&
+                    embeds.none { it.url == url }
+                ) {
+                    embeds += HqEmbed(url, null)
                 }
             }
         }
-        return embeds.firstOrNull { url ->
-            EXTRACTOR_HOSTS.any { host -> url.contains(host, ignoreCase = true) }
-        } ?: embeds.firstOrNull()
+
+        return embeds
     }
+
+    private fun decodeBase64(value: String): String = runCatching {
+        Base64.decode(value, Base64.DEFAULT).toString(StandardCharsets.UTF_8)
+    }.getOrDefault(value)
 
     private fun get(
         url: String,
@@ -325,7 +356,7 @@ class AniHqProvider(private val client: OkHttpClient) {
         referer: String,
         accept: String,
         xhr: Boolean = false
-    ): Response {
+    ): HqResponse {
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", USER_AGENT)
@@ -336,7 +367,7 @@ class AniHqProvider(private val client: OkHttpClient) {
             .build()
 
         client.newCall(request).execute().use { response ->
-            return Response(
+            return HqResponse(
                 code = response.code,
                 body = response.body?.string().orEmpty(),
                 url = response.request.url.toString()
@@ -377,13 +408,9 @@ class AniHqProvider(private val client: OkHttpClient) {
         val SPAN = Regex("""<span\b([^>]*)>([\s\S]*?)</span>""", RegexOption.IGNORE_CASE)
         val ATTR = Regex("""([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*["']([^"']*)["']""")
         val IFRAME = Regex("""<iframe\b([^>]*)>""", RegexOption.IGNORE_CASE)
+        val EMBED_ID = Regex("""data-embed-id=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
         val BODY = Regex("""<body\b([^>]*)>""", RegexOption.IGNORE_CASE)
         val POST_ID = Regex("""\bpostid-(\d+)\b""")
-
-        val EXTRACTOR_HOSTS = listOf(
-            "voe", "filemoon", "mega", "streamtape", "dood", "mp4upload",
-            "vidhide", "ok.ru", "rumble", "dailymotion", "vidsrc", "mixdrop"
-        )
     }
 }
 
@@ -396,8 +423,9 @@ private data class Candidate(
     val score: Double = 0.0
 )
 
+private data class HqEmbed(val url: String, val audio: AudioPreference?)
 private data class Post(val id: String, val hasSub: Boolean, val hasDub: Boolean)
 private data class Row(val number: Int, val watchUrl: String, val title: String?, val duration: String?)
 private data class EpisodePage(val rows: List<Row>, val maxPages: Int)
 private data class Series(val episodes: List<Episode>)
-private data class Response(val code: Int, val body: String, val url: String)
+private data class HqResponse(val code: Int, val body: String, val url: String)
