@@ -206,7 +206,7 @@ fun SettingsScreen(container: AppContainer) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "The production relay URL is prefilled. Add its token to enable relay playback, or clear both fields for direct playback.",
+                    "The production relay is preconfigured. Clear both fields to use direct playback.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -260,7 +260,7 @@ fun SettingsScreen(container: AppContainer) {
 
             SettingsSection("Accounts") {
                 Text(
-                    "Tokens are stored on this device only. The app has no backend and ships no credentials.",
+                    "AniList and MyAnimeList tokens are stored on this device. Playback uses the configured stream relay.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

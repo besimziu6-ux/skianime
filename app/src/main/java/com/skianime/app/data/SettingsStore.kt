@@ -32,7 +32,8 @@ class SettingsStore(context: Context) {
     )
     private val _playbackRelayUrl =
         MutableStateFlow(prefs.getString(KEY_RELAY_URL, DEFAULT_RELAY_URL).orEmpty())
-    private val _playbackRelayToken = MutableStateFlow(prefs.getString(KEY_RELAY_TOKEN, "").orEmpty())
+    private val _playbackRelayToken =
+        MutableStateFlow(prefs.getString(KEY_RELAY_TOKEN, DEFAULT_RELAY_TOKEN).orEmpty())
     private val _searchHistory = MutableStateFlow(loadSearchHistory())
 
     val anilistToken: StateFlow<String> = _anilistToken.asStateFlow()
@@ -135,6 +136,7 @@ class SettingsStore(context: Context) {
         const val KEY_RELAY_URL = "playback_relay_url"
         const val KEY_RELAY_TOKEN = "playback_relay_token"
         const val DEFAULT_RELAY_URL = "https://skianime.pages.dev/api/proxy"
+        const val DEFAULT_RELAY_TOKEN = "a7214b572b12ccb1c66210424fef93cbacdb728995ed35696c809c4f9d6fd7ae"
         const val KEY_SEARCH_HISTORY = "search_history"
         const val MAX_SEARCH_HISTORY = 12
     }

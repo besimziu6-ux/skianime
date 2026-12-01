@@ -14,7 +14,7 @@ An Android app for finding anime, keeping a watchlist, and watching episodes.
 
 Browse the current season from AniList, search for a title, read the details, then play an episode. AniList and MyAnimeList accounts are optional and only needed for list tracking.
 
-Provider lookup and playback run on the device. No backend is required. An optional Cloudflare Pages relay can proxy HLS and MP4 requests when a stream fails direct playback. Tokens are entered in Settings and stored in app preferences.
+Provider lookup runs on the device. The app is preconfigured to use the production Cloudflare Pages relay for HLS and MP4 playback. Its shared relay token is included in the public client, so it is not private. Clear the relay URL and token in Settings to use direct playback.
 
 ## Features
 
@@ -86,7 +86,7 @@ If a stream returns a player error, reports no video track, or reports ready wit
 
 Streams come from third-party sites. If their markup changes, episode resolution breaks until the provider is updated.
 
-The optional `cloudflare-proxy/` Pages Function adds CORS headers and relays allowlisted stream hosts. The app pre-fills the production `/api/proxy` URL, then uses it after the relay token is entered in Settings. Deploy it as a Pages project and set `PROXY_TOKEN` first. See [`cloudflare-proxy/README.md`](cloudflare-proxy/README.md).
+The `cloudflare-proxy/` Pages Function adds CORS headers and relays allowlisted stream hosts. The app includes the production `/api/proxy` URL and shared relay token so playback needs no manual relay setup. See [`cloudflare-proxy/README.md`](cloudflare-proxy/README.md).
 
 ## Notifications
 
