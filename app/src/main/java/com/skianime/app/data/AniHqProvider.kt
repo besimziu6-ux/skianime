@@ -34,57 +34,54 @@ class AniHqProvider(
         audio: AudioPreference = AudioPreference.SUB
     ): EpisodeSources =
         withContext(Dispatchers.IO) {
-            val series = resolve(anime)
+            val series = resolve(anime, audio)
             val target = series.episodes.firstOrNull { it.number == episode }
                 ?: error("AniHQ episode $episode not found")
             val watchUrl = target.watchUrl ?: error("AniHQ episode $episode has no watch page")
 
             val html = get(watchUrl, referer = watchUrl, accept = "text/html")
             val embeds = watchEmbeds(html)
-            val embed = embeds.firstOrNull { it.audio == audio }
-                ?: embeds.firstOrNull { it.audio == null }
-                ?: embeds.firstOrNull()
-                ?: error("AniHQ has no player for episode $episode")
-            val actualAudio = embed.audio ?: audio
-            if (embed.url.contains(".m3u8", ignoreCase = true)) {
-                return@withContext EpisodeSources(
-                    url = embed.url,
-                    pageUrl = watchUrl,
-                    qualities = listOf("auto"),
-                    subtitles = emptyList(),
-                    kind = PlaybackKind.HLS,
-                    audio = actualAudio,
-                    provider = "AniHQ"
-                )
+            resolver.resolvePage(html, watchUrl)?.let { direct ->
+                return@withContext direct.toEpisodeSources(watchUrl, audio)
             }
 
-            // Player pages such as VOE only work inside a browser, so try to pull
-            // the direct manifest out of them before falling back to the WebView.
-            val resolved = runCatching { resolver.resolve(embed.url, watchUrl) }.getOrNull()
-            if (resolved != null) {
-                return@withContext EpisodeSources(
-                    url = resolved.url,
-                    pageUrl = resolved.pageUrl,
-                    qualities = listOf("auto"),
-                    subtitles = resolved.subtitles,
-                    kind = if (resolved.isHls) PlaybackKind.HLS else PlaybackKind.PROGRESSIVE,
-                    audio = actualAudio,
-                    provider = "AniHQ"
-                )
+            val compatible = embeds
+                .filter { it.audio == null || it.audio == audio }
+                .sortedByDescending { it.audio == audio }
+            if (compatible.isEmpty()) error("AniHQ has no ${audio.label} player for episode $episode")
+
+            var embedFallback: HqEmbed? = null
+            for (embed in compatible) {
+                if (embed.url.contains(".m3u8", ignoreCase = true)) {
+                    return@withContext EpisodeSources(
+                        url = embed.url,
+                        pageUrl = watchUrl,
+                        qualities = listOf("auto"),
+                        subtitles = emptyList(),
+                        kind = PlaybackKind.HLS,
+                        audio = audio,
+                        provider = "AniHQ"
+                    )
+                }
+
+                val resolved = runCatching { resolver.resolve(embed.url, watchUrl) }.getOrNull()
+                if (resolved != null) return@withContext resolved.toEpisodeSources(watchUrl, audio)
+                if (embedFallback == null) embedFallback = embed
             }
 
+            val embed = embedFallback ?: error("AniHQ has no player for episode $episode")
             EpisodeSources(
                 url = embed.url,
                 pageUrl = watchUrl,
                 qualities = listOf("auto"),
                 subtitles = emptyList(),
                 kind = PlaybackKind.EMBED,
-                audio = actualAudio,
+                audio = audio,
                 provider = "AniHQ"
             )
         }
 
-    private fun resolve(anime: Anime): Series {
+    private fun resolve(anime: Anime, audio: AudioPreference? = null): Series {
         val titles = listOfNotNull(anime.titleEnglish, anime.titleRomaji, anime.titleNative)
             .map { it.trim() }
             .filter { it.isNotEmpty() }
@@ -105,11 +102,18 @@ class AniHqProvider(
             if ((candidates.values.maxOfOrNull { it.score } ?: 0.0) >= 0.97) break
         }
 
-        val ranked = candidates.values.sortedByDescending { it.score }.take(5)
+        val ranked = candidates.values
+            .filter { audio == null || it.audio == null || it.audio == audio.hqLabel() }
+            .sortedWith(
+                compareByDescending<Candidate> { it.score }
+                    .thenByDescending { it.audio == audio?.hqLabel() }
+            )
+            .take(6)
         if (ranked.isEmpty()) error("AniHQ could not match ${anime.displayTitle}")
 
         for (candidate in ranked) {
             val post = runCatching { fetchPost(candidate) }.getOrNull() ?: continue
+            if (audio != null && !post.supports(audio)) continue
             val rows = runCatching { fetchEpisodes(candidate, post.id) }.getOrDefault(emptyList())
             if (rows.isEmpty()) continue
             return Series(
@@ -231,8 +235,16 @@ class AniHqProvider(
                 }
                 return Post(
                     id = id.toString(),
-                    hasSub = classList.contains("anime_attribute-sub"),
-                    hasDub = classList.contains("anime_attribute-dub")
+                    hasSub = if (classList.any { it == "anime_attribute-sub" || it == "anime_attribute-dub" }) {
+                        classList.contains("anime_attribute-sub")
+                    } else {
+                        candidate.audio != "dub"
+                    },
+                    hasDub = if (classList.any { it == "anime_attribute-sub" || it == "anime_attribute-dub" }) {
+                        classList.contains("anime_attribute-dub")
+                    } else {
+                        candidate.audio != "sub"
+                    }
                 )
             }
         }
@@ -410,6 +422,17 @@ class AniHqProvider(
         else -> "$SITE/$value"
     }
 
+    private fun ResolvedStream.toEpisodeSources(watchPageUrl: String, audio: AudioPreference) =
+        EpisodeSources(
+            url = url,
+            pageUrl = pageUrl.ifBlank { watchPageUrl },
+            qualities = listOf("auto"),
+            subtitles = subtitles,
+            kind = if (isHls) PlaybackKind.HLS else PlaybackKind.PROGRESSIVE,
+            audio = audio,
+            provider = "AniHQ"
+        )
+
     private fun attributes(raw: String): Map<String, String> =
         ATTR.findAll(raw).associate { it.groupValues[1].lowercase() to it.groupValues[2] }
 
@@ -457,3 +480,13 @@ private data class Row(val number: Int, val watchUrl: String, val title: String?
 private data class EpisodePage(val rows: List<Row>, val maxPages: Int)
 private data class Series(val episodes: List<Episode>)
 private data class HqResponse(val code: Int, val body: String, val url: String)
+
+private fun AudioPreference.hqLabel(): String = when (this) {
+    AudioPreference.SUB -> "sub"
+    AudioPreference.DUB -> "dub"
+}
+
+private fun Post.supports(audio: AudioPreference): Boolean = when (audio) {
+    AudioPreference.SUB -> hasSub
+    AudioPreference.DUB -> hasDub
+}

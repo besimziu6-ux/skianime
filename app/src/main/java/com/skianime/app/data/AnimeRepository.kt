@@ -98,20 +98,16 @@ class AnimeRepository(
             .sortedByDescending { it.id == preferred }
 
         val errors = mutableListOf<String>()
-        var fallback: EpisodeSources? = null
         var embedFallback: EpisodeSources? = null
         for (spec in attempts) {
             val result = runCatching { spec.call(anime, episode) }
             val value = result.getOrNull()
             if (value != null) {
-                val audioMatches =
-                    audio == AudioPreference.SUB || value.audio == audio || value.audio == null
+                val audioMatches = value.audio == null || value.audio == audio
                 // A browser-only player page is not worth stopping for; keep looking
                 // for a provider that hands us a direct stream.
                 if (audioMatches && value.kind != PlaybackKind.EMBED) return value
-                if (!audioMatches) {
-                    if (fallback == null) fallback = value
-                } else if (embedFallback == null) {
+                if (audioMatches && embedFallback == null) {
                     embedFallback = value
                 }
             } else {
@@ -119,7 +115,6 @@ class AnimeRepository(
             }
         }
 
-        fallback?.let { return it }
         embedFallback?.let { return it }
         if (errors.isEmpty() && exclude.isNotEmpty()) {
             throw IOException("Every source failed for episode $episode")
@@ -151,6 +146,12 @@ class AnimeRepository(
         val elapsed = System.currentTimeMillis() - started
         return when {
             value == null -> SourceStatus(option, ProbeState.FAILED, elapsed, "No stream")
+            value.audio != null && value.audio != audio -> SourceStatus(
+                option,
+                ProbeState.FAILED,
+                elapsed,
+                "${value.audio.label} stream returned for ${audio.label}"
+            )
             value.kind == PlaybackKind.EMBED ->
                 SourceStatus(option, ProbeState.EMBED, elapsed, "Web player only")
             else -> SourceStatus(option, ProbeState.READY, elapsed, null)
@@ -186,7 +187,7 @@ class AnimeRepository(
         return if (audio == AudioPreference.DUB) {
             listOf(light, three, hq, koto, crush, kaa, anv, zone)
         } else {
-            listOf(zone, hq, light, koto, crush, kaa, anv, three)
+            listOf(hq, zone, light, koto, crush, kaa, anv, three)
         }
     }
 
