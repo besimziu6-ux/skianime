@@ -70,7 +70,7 @@ Streams play through ExoPlayer with the provider page sent as `Referer`. Subtitl
 
 The audio preference is stored locally and can be changed from the player or Settings. When a source only has one audio track, the player keeps it and the button still lets you ask for the other, which triggers a reload with the fallback order for that audio.
 
-If a stream returns a player error, reports no video track, or stays black for 15 seconds after the player is ready, the app drops that provider and resolves the next one. Buffering sources get 60 seconds before they count as failed.
+If a stream returns a player error, reports no video track, or reports ready without drawing a frame, the app drops that provider and resolves the next one. A source that still has no picture after 60 seconds also counts as failed.
 
 Streams come from third-party sites. If their markup changes, episode resolution breaks until the provider is updated.
 
