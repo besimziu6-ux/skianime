@@ -4,6 +4,8 @@ import android.net.Uri
 import android.util.Base64
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
 import java.nio.charset.StandardCharsets
 
 /**
@@ -16,6 +18,11 @@ class EmbedResolver(private val client: OkHttpClient) {
     fun resolve(embedUrl: String, referer: String): ResolvedStream? =
         resolve(embedUrl, referer, depth = 0, visited = HashSet())
 
+    fun resolvePage(html: String, pageUrl: String): ResolvedStream? {
+        val origin = originOf(pageUrl) ?: return null
+        return scan(html, pageUrl, origin)
+    }
+
     private fun resolve(
         embedUrl: String,
         referer: String,
@@ -24,6 +31,9 @@ class EmbedResolver(private val client: OkHttpClient) {
     ): ResolvedStream? {
         if (depth > 2 || !visited.add(embedUrl)) return null
         val origin = originOf(embedUrl) ?: return null
+        if (Uri.parse(embedUrl).host.equals("play.echovideo.ru", ignoreCase = true)) {
+            resolveVidplay(embedUrl, referer, origin)?.let { return it }
+        }
         val page = fetch(
             url = embedUrl,
             referer = referer,
@@ -31,6 +41,9 @@ class EmbedResolver(private val client: OkHttpClient) {
             origin = origin
         ) ?: return null
 
+        if (Uri.parse(embedUrl).host?.endsWith("voe.sx", ignoreCase = true) == true) {
+            resolveVoe(page, embedUrl, origin)?.let { return it }
+        }
         scan(page, embedUrl, origin)?.let { return it }
 
         for (frame in nestedPlayers(page, origin)) {
@@ -60,6 +73,128 @@ class EmbedResolver(private val client: OkHttpClient) {
             }
         }
         return null
+    }
+
+    private fun resolveVidplay(embedUrl: String, referer: String, origin: String): ResolvedStream? {
+        val uri = Uri.parse(embedUrl)
+        val match = VIDPLAY_PATH.matchEntire(uri.path.orEmpty()) ?: return null
+        val endpoint = Uri.parse("$origin/${match.groupValues[1]}/getSources")
+            .buildUpon()
+            .appendQueryParameter("id", match.groupValues[2])
+            .build()
+        val request = Request.Builder()
+            .url(endpoint.toString())
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "application/json,*/*")
+            .header("Referer", embedUrl)
+            .header("X-Requested-With", "XMLHttpRequest")
+            .build()
+        val body = runCatching {
+            client.newCall(request).execute().use { response ->
+                if (response.isSuccessful) response.body?.string() else null
+            }
+        }.getOrNull() ?: return null
+        val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
+        val sources = json.opt("sources")
+        val urls = buildList {
+            when (sources) {
+                is JSONArray -> for (index in 0 until sources.length()) {
+                    val item = sources.opt(index)
+                    val url = when (item) {
+                        is String -> item
+                        is JSONObject -> item.optString("file").ifBlank { item.optString("url") }
+                        else -> ""
+                    }
+                    if (url.startsWith("http")) add(url)
+                }
+                is String -> if (sources.startsWith("http")) add(sources)
+            }
+        }
+        for (url in urls.sortedByDescending { it.contains(".m3u8", ignoreCase = true) }) {
+            if (url.contains(".m3u8", ignoreCase = true)) {
+                if (isHls(url, referer, origin)) {
+                    return ResolvedStream(url, embedUrl, isHls = true, subtitles = emptyList())
+                }
+                continue
+            }
+            if (url.contains(".mp4", ignoreCase = true)) {
+                return ResolvedStream(url, embedUrl, isHls = false, subtitles = emptyList())
+            }
+        }
+        return null
+    }
+
+    private fun resolveVoe(html: String, pageUrl: String, origin: String): ResolvedStream? {
+        val payload = VOE_PAYLOAD.find(html)?.groupValues?.get(1) ?: return null
+        val first = runCatching { JSONArray(payload).optString(0) }.getOrNull().orEmpty()
+        if (first.isEmpty()) return null
+        val config = runCatching { JSONObject(decodeVoePayload(first)) }.getOrNull() ?: return null
+        val url = config.optString("source")
+        if (!url.startsWith("http") || !url.contains(".m3u8", ignoreCase = true)) return null
+        if (!isHls(url, pageUrl, origin)) return null
+        return ResolvedStream(
+            url = url,
+            pageUrl = pageUrl,
+            isHls = true,
+            subtitles = voeSubtitles(config.optJSONArray("captions"))
+        )
+    }
+
+    private fun decodeVoePayload(raw: String): String {
+        val transformed = buildString(raw.length) {
+            for (char in raw) append(
+                when (char) {
+                    in 'a'..'z' -> 'a' + (char - 'a' + 13) % 26
+                    in 'A'..'Z' -> 'A' + (char - 'A' + 13) % 26
+                    else -> char
+                }
+            )
+        }.replace("@$", "")
+            .replace("^^", "")
+            .replace("~@", "")
+            .replace("%?", "")
+            .replace("*~", "")
+            .replace("!!", "")
+            .replace("#&", "")
+            .replace("_", "")
+        val shifted = Base64.decode(transformed, Base64.DEFAULT).map {
+            ((it.toInt() and 0xff) - 3).toChar()
+        }.joinToString("").reversed()
+        return String(Base64.decode(shifted, Base64.DEFAULT), StandardCharsets.UTF_8)
+    }
+
+    private fun voeSubtitles(captions: JSONArray?): List<Subtitle> = buildList {
+        if (captions == null) return@buildList
+        for (index in 0 until captions.length()) {
+            val item = captions.opt(index)
+            val url: String
+            val label: String
+            val language: String
+            val isDefault: Boolean
+            when (item) {
+                is String -> {
+                    url = item
+                    label = "Subtitle"
+                    language = "und"
+                    isDefault = false
+                }
+                is JSONObject -> {
+                    url = item.optString("url").ifBlank {
+                        item.optString("src").ifBlank { item.optString("file") }
+                    }
+                    label = item.optString("label").ifBlank {
+                        item.optString("language").ifBlank { item.optString("lang", "Subtitle") }
+                    }
+                    language = item.optString("srclang").ifBlank {
+                        item.optString("lang").ifBlank { item.optString("language", "und") }
+                    }
+                    isDefault = item.optBoolean("default")
+                }
+                else -> continue
+            }
+            if (!url.startsWith("http") || !url.contains(".vtt", ignoreCase = true)) continue
+            add(Subtitle(url, label, language, isDefault, format = "vtt"))
+        }
     }
 
     private fun decodeViews(html: String): List<String> {
@@ -210,6 +345,11 @@ class EmbedResolver(private val client: OkHttpClient) {
         val PROGRESSIVE = Regex("""https?://[^\s"'<>\\)]+?\.mp4[^\s"'<>\\)]*""", RegexOption.IGNORE_CASE)
         val BASE64 = Regex("""[A-Za-z0-9+/]{120,}={0,2}""")
         val IFRAME = Regex("""<iframe\b([^>]*)>""", RegexOption.IGNORE_CASE)
+        val VIDPLAY_PATH = Regex("""/(embed-[01])/([^/]+)/?""", RegexOption.IGNORE_CASE)
+        val VOE_PAYLOAD = Regex(
+            """<script\b(?=[^>]*type\s*=\s*["']application/json["'])[^>]*>\s*(\[[\s\S]*?])\s*</script>""",
+            RegexOption.IGNORE_CASE
+        )
         val ATTR = Regex("""([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*["']([^"']*)["']""")
         val TRACK_TAG = Regex("""<track\b([^>]*)>""", RegexOption.IGNORE_CASE)
         val TRACK_OBJECT = Regex("""\{[^{}]*?\.vtt[^{}]*?\}""", RegexOption.IGNORE_CASE)
