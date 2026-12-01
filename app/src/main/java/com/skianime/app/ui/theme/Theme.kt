@@ -5,7 +5,10 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -15,49 +18,114 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.skianime.app.data.ThemeMode
 
+/**
+ * The dark scheme is the real design: near-black plum surfaces so artwork carries the
+ * colour, one loud rose accent, and a muted mint for "good" signals like high scores.
+ */
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFFFFB1C8),
-    onPrimary = Color(0xFF5E1133),
-    primaryContainer = Color(0xFF7B2949),
-    onPrimaryContainer = Color(0xFFFFD9E2),
-    secondary = Color(0xFFE3BDC6),
-    onSecondary = Color(0xFF422931),
-    secondaryContainer = Color(0xFF5A3F47),
-    onSecondaryContainer = Color(0xFFFFD9E2),
-    background = Color(0xFF191113),
-    onBackground = Color(0xFFF0DEE2),
-    surface = Color(0xFF191113),
-    onSurface = Color(0xFFF0DEE2),
-    surfaceVariant = Color(0xFF524347),
-    onSurfaceVariant = Color(0xFFD6C2C6),
-    outline = Color(0xFF9F8C90)
+    primary = Color(0xFFFF6E9C),
+    onPrimary = Color(0xFF3B0018),
+    primaryContainer = Color(0xFF5C1230),
+    onPrimaryContainer = Color(0xFFFFD9E4),
+    secondary = Color(0xFFD9B9C6),
+    onSecondary = Color(0xFF3B2530),
+    secondaryContainer = Color(0xFF4A3039),
+    onSecondaryContainer = Color(0xFFF6DCE5),
+    tertiary = Color(0xFF9AD8C8),
+    onTertiary = Color(0xFF00382D),
+    tertiaryContainer = Color(0xFF1E4D42),
+    onTertiaryContainer = Color(0xFFB8F0E0),
+    background = Color(0xFF0A0709),
+    onBackground = Color(0xFFF3E6EA),
+    surface = Color(0xFF0A0709),
+    onSurface = Color(0xFFF3E6EA),
+    surfaceVariant = Color(0xFF3A2C33),
+    onSurfaceVariant = Color(0xFFB9A5AE),
+    surfaceContainerLowest = Color(0xFF070405),
+    surfaceContainerLow = Color(0xFF120D10),
+    surfaceContainer = Color(0xFF181115),
+    surfaceContainerHigh = Color(0xFF221920),
+    surfaceContainerHighest = Color(0xFF2C2229),
+    outline = Color(0xFF7A666F),
+    outlineVariant = Color(0xFF33272D),
+    error = Color(0xFFFFB4AB),
+    onError = Color(0xFF690005)
 )
 
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF9C4059),
+    primary = Color(0xFFB01C4C),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFFFD9E2),
-    onPrimaryContainer = Color(0xFF3E0021),
-    secondary = Color(0xFF75565E),
+    primaryContainer = Color(0xFFFFD9E3),
+    onPrimaryContainer = Color(0xFF3E001A),
+    secondary = Color(0xFF74565F),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFFFD9E2),
+    secondaryContainer = Color(0xFFFFD9E3),
     onSecondaryContainer = Color(0xFF2B151C),
-    background = Color(0xFFFFFBFF),
-    onBackground = Color(0xFF201A1B),
-    surface = Color(0xFFFFFBFF),
-    onSurface = Color(0xFF201A1B),
-    surfaceVariant = Color(0xFFF2DDE1),
-    onSurfaceVariant = Color(0xFF524347),
-    outline = Color(0xFF847377)
+    tertiary = Color(0xFF22695C),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFA8EFE0),
+    onTertiaryContainer = Color(0xFF00201A),
+    background = Color(0xFFFFF7F9),
+    onBackground = Color(0xFF23191C),
+    surface = Color(0xFFFFF7F9),
+    onSurface = Color(0xFF23191C),
+    surfaceVariant = Color(0xFFF3DDE2),
+    onSurfaceVariant = Color(0xFF534347),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFFFF0F3),
+    surfaceContainer = Color(0xFFFCEAEE),
+    surfaceContainerHigh = Color(0xFFF6E3E8),
+    surfaceContainerHighest = Color(0xFFF0DDE2),
+    outline = Color(0xFF857378),
+    outlineVariant = Color(0xFFE7D6DA),
+    error = Color(0xFFBA1A1A),
+    onError = Color(0xFFFFFFFF)
 )
+
+// Softer corner language than stock Material, closer to a streaming app.
+private val AppShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(22.dp),
+    extraLarge = RoundedCornerShape(28.dp)
+)
+
+private val AppTypography = Typography().let { base ->
+    base.copy(
+        headlineSmall = base.headlineSmall.copy(
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.5).sp
+        ),
+        titleLarge = base.titleLarge.copy(
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.2).sp
+        ),
+        titleMedium = base.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+        bodyMedium = base.bodyMedium.copy(lineHeight = 20.sp),
+        labelLarge = base.labelLarge.copy(
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 0.4.sp
+        ),
+        labelMedium = base.labelMedium.copy(letterSpacing = 0.5.sp),
+        labelSmall = base.labelSmall.copy(
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 0.6.sp
+        )
+    )
+}
 
 @Composable
 fun SkianimeTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
-    dynamicColor: Boolean = true,
+    // Off by default: the brand palette is the point, wallpaper colours washed it out.
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val darkTheme = when (themeMode) {
@@ -73,6 +141,7 @@ fun SkianimeTheme(
         }
 
         darkTheme -> DarkColors
+
         else -> LightColors
     }
 
@@ -86,7 +155,12 @@ fun SkianimeTheme(
         }
     }
 
-    MaterialTheme(colorScheme = colorScheme, content = content)
+    MaterialTheme(
+        colorScheme = colorScheme,
+        shapes = AppShapes,
+        typography = AppTypography,
+        content = content
+    )
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

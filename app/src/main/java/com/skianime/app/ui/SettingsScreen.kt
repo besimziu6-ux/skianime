@@ -1,5 +1,6 @@
 package com.skianime.app.ui
 
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +17,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -25,7 +25,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -36,11 +35,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skianime.app.AppContainer
@@ -50,10 +51,10 @@ import com.skianime.app.data.InstallResult
 import com.skianime.app.data.ThemeMode
 import com.skianime.app.data.TrackService
 import com.skianime.app.data.UpdateInfo
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,6 +79,7 @@ fun SettingsScreen(container: AppContainer) {
     var updateDownloading by remember { mutableStateOf(false) }
     var updateProgress by remember { mutableIntStateOf(0) }
     var backupStatus by remember { mutableStateOf<String?>(null) }
+    var showTokenHelp by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
@@ -147,7 +149,7 @@ fun SettingsScreen(container: AppContainer) {
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Settings") }) }
+        topBar = { TopAppBar(title = { ScreenTitle("Settings", "Make skianime yours") }) }
     ) { padding ->
         Column(
             modifier = Modifier
@@ -155,281 +157,120 @@ fun SettingsScreen(container: AppContainer) {
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("Appearance", style = MaterialTheme.typography.titleMedium)
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                ThemeMode.entries.forEachIndexed { index, mode ->
-                    SegmentedButton(
-                        selected = themeMode == mode,
-                        onClick = { container.settings.setThemeMode(mode) },
-                        shape = SegmentedButtonDefaults.itemShape(index, ThemeMode.entries.size)
-                    ) {
-                        Text(mode.label)
+            SettingsSection("Appearance") {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    ThemeMode.entries.forEachIndexed { index, mode ->
+                        SegmentedButton(
+                            selected = themeMode == mode,
+                            onClick = { container.settings.setThemeMode(mode) },
+                            shape = SegmentedButtonDefaults.itemShape(index, ThemeMode.entries.size)
+                        ) {
+                            Text(mode.label)
+                        }
                     }
                 }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Material You colors")
-                    Text(
-                        "Use the wallpaper palette on Android 12 and newer.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
+                PreferenceSwitch(
+                    title = "Wallpaper colors",
+                    description = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        "Match the app to your device's wallpaper."
+                    } else {
+                        "Available on Android 12 and newer."
+                    },
                     checked = dynamicColor,
-                    onCheckedChange = { container.settings.setDynamicColor(it) }
+                    onCheckedChange = { container.settings.setDynamicColor(it) },
+                    enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                 )
             }
 
-            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-
-            Text("Accounts", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Tokens are stored on this device only. The app has no backend and ships no credentials.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            OutlinedTextField(
-                value = anilistInput,
-                onValueChange = { anilistInput = it },
-                label = { Text("AniList access token") },
-                supportingText = {
-                    if (anilistUser.isNotBlank()) Text("Connected as $anilistUser")
-                },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            OutlinedTextField(
-                value = malInput,
-                onValueChange = { malInput = it },
-                label = { Text("MyAnimeList access token") },
-                supportingText = {
-                    if (malUser.isNotBlank()) Text("Connected as $malUser")
-                },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Button(
-                onClick = {
-                    container.settings.setAnilistToken(anilistInput.trim())
-                    container.settings.setMalToken(malInput.trim())
-                    scope.launch {
-                        busy = true
-                        val lines = mutableListOf<String>()
-
-                        if (anilistInput.isNotBlank()) {
-                            runCatching { container.repo.validate(TrackService.ANILIST) }
-                                .onSuccess {
-                                    container.settings.setAnilistUser(it)
-                                    lines += "AniList connected as $it"
-                                }
-                                .onFailure { lines += "AniList: ${it.message}" }
-                        } else {
-                            container.settings.setAnilistUser("")
-                        }
-
-                        if (malInput.isNotBlank()) {
-                            runCatching { container.repo.validate(TrackService.MAL) }
-                                .onSuccess {
-                                    container.settings.setMalUser(it)
-                                    lines += "MAL connected as $it"
-                                }
-                                .onFailure { lines += "MAL: ${it.message}" }
-                        } else {
-                            container.settings.setMalUser("")
-                        }
-
-                        status = lines.joinToString("\n").ifBlank { "Nothing to check" }
-                        busy = false
+            SettingsSection("Playback") {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    AudioPreference.entries.forEachIndexed { index, preference ->
+                        SegmentedButton(
+                            selected = audioPreference == preference,
+                            onClick = { container.settings.setAudioPreference(preference) },
+                            shape = SegmentedButtonDefaults.itemShape(index, AudioPreference.entries.size)
+                        ) { Text(preference.label) }
                     }
-                },
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (busy) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                    Spacer(Modifier.width(8.dp))
                 }
-                Text(if (busy) "Checking" else "Save tokens")
-            }
-
-            status?.let {
                 Text(
-                    it,
+                    "Your preferred audio when available. You can also change it in the player.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
-            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-
-            Text("How to get tokens", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "AniList: open the developer settings, create a client, complete the OAuth flow, then paste the access token here.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            TextButton(onClick = { uriHandler.openUri("https://anilist.co/settings/developer") }) {
-                Text("Open AniList developer settings")
-            }
-
-            Text(
-                "MyAnimeList: create an app at myanimelist.net/apiconfig, complete the OAuth flow, then paste the access token. Tokens expire after about a month.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            TextButton(onClick = { uriHandler.openUri("https://myanimelist.net/apiconfig") }) {
-                Text("Open MAL API settings")
-            }
-
-            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-
-            Text("Playback", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Streams are resolved on device from AniZone, AniHQ, AniLight, Anikoto and 123Anime. If playback fails, the provider may have changed its markup.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                "Audio",
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                AudioPreference.entries.forEachIndexed { index, preference ->
-                    SegmentedButton(
-                        selected = audioPreference == preference,
-                        onClick = { container.settings.setAudioPreference(preference) },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index,
-                            AudioPreference.entries.size
-                        )
-                    ) {
-                        Text(preference.label)
-                    }
-                }
-            }
-            Text(
-                "Used when a source offers both sub and dub. You can switch it from the player too.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-
-            Text("Notifications", style = MaterialTheme.typography.titleMedium)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("New episode alerts")
-                    Text(
-                        "Checks your AniList watching list every 6 hours.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = notificationsEnabled,
-                    onCheckedChange = { container.settings.setNotificationsEnabled(it) }
+            SettingsSection("Accounts") {
+                Text(
+                    "Tokens are stored on this device only. The app has no backend and ships no credentials.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-            TextButton(onClick = { container.checkNewEpisodesNow() }) {
-                Text("Check now")
-            }
 
-            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                OutlinedTextField(
+                    value = anilistInput,
+                    onValueChange = { anilistInput = it },
+                    label = { Text("AniList access token") },
+                    supportingText = {
+                        if (anilistUser.isNotBlank()) Text("Connected as $anilistUser")
+                    },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
 
-            Text("Updates", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Installed version ${BuildConfig.VERSION_NAME}. Updates come from GitHub releases and are installed by Android.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+                OutlinedTextField(
+                    value = malInput,
+                    onValueChange = { malInput = it },
+                    label = { Text("MyAnimeList access token") },
+                    supportingText = {
+                        if (malUser.isNotBlank()) Text("Connected as $malUser")
+                    },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
 
-            when {
-                updateDownloading -> {
-                    LinearProgressIndicator(
-                        progress = { updateProgress / 100f },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(
-                        "Downloading $updateProgress%",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                updateFile != null -> Button(
+                Button(
                     onClick = {
-                        updateStatus = when (container.updates.install(updateFile!!)) {
-                            InstallResult.STARTED -> "Confirm the install in the dialog."
-                            InstallResult.NEEDS_PERMISSION ->
-                                "Allow installs from this app, then tap Install again."
-                            InstallResult.SIGNATURE_MISMATCH ->
-                                "This update is signed with a different key, so Android will not " +
-                                    "install it over the current app. Export a backup, uninstall " +
-                                    "once, then restore it."
-                            InstallResult.FAILED -> "Could not start the install. Download it again."
+                        container.settings.setAnilistToken(anilistInput.trim())
+                        container.settings.setMalToken(malInput.trim())
+                        scope.launch {
+                            busy = true
+                            val lines = mutableListOf<String>()
+
+                            if (anilistInput.isNotBlank()) {
+                                runCatching { container.repo.validate(TrackService.ANILIST) }
+                                    .onSuccess {
+                                        container.settings.setAnilistUser(it)
+                                        lines += "AniList connected as $it"
+                                    }
+                                    .onFailure { lines += "AniList: ${it.message}" }
+                            } else {
+                                container.settings.setAnilistUser("")
+                            }
+
+                            if (malInput.isNotBlank()) {
+                                runCatching { container.repo.validate(TrackService.MAL) }
+                                    .onSuccess {
+                                        container.settings.setMalUser(it)
+                                        lines += "MAL connected as $it"
+                                    }
+                                    .onFailure { lines += "MAL: ${it.message}" }
+                            } else {
+                                container.settings.setMalUser("")
+                            }
+
+                            status = lines.joinToString("\n").ifBlank { "Nothing to check" }
+                            busy = false
                         }
                     },
+                    enabled = !busy,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Install ${updateInfo?.version.orEmpty()}".trim())
-                }
-
-                updateInfo != null -> {
-                    Button(
-                        onClick = {
-                            updateInfo?.let { info ->
-                                scope.launch {
-                                    updateDownloading = true
-                                    updateProgress = 0
-                                    runCatching {
-                                        container.updates.download(info) { updateProgress = it }
-                                    }.onSuccess {
-                                        updateFile = it
-                                        updateStatus = "Downloaded. Tap Install to finish."
-                                    }.onFailure {
-                                        updateStatus = "Download failed: ${it.message}"
-                                    }
-                                    updateDownloading = false
-                                }
-                            }
-                        },
-                        enabled = !updateChecking,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Download version ${updateInfo?.version.orEmpty()}".trim())
-                    }
-                    TextButton(
-                        onClick = { checkForUpdates(true) },
-                        enabled = !updateChecking
-                    ) {
-                        Text(if (updateChecking) "Checking" else "Check again")
-                    }
-                }
-
-                else -> Button(
-                    onClick = { checkForUpdates(true) },
-                    enabled = !updateChecking,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    if (updateChecking) {
+                    if (busy) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
                             strokeWidth = 2.dp,
@@ -437,43 +278,176 @@ fun SettingsScreen(container: AppContainer) {
                         )
                         Spacer(Modifier.width(8.dp))
                     }
-                    Text(if (updateChecking) "Checking" else "Check for updates")
+                    Text(if (busy) "Checking" else "Save tokens")
+                }
+
+                status?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                TextButton(onClick = { showTokenHelp = !showTokenHelp }) {
+                    Text(if (showTokenHelp) "Hide connection help" else "How do I connect an account?")
+                }
+                if (showTokenHelp) {
+                    Text(
+                        "AniList: open the developer settings, create a client, complete the OAuth flow, then paste the access token here.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextButton(onClick = { uriHandler.openUri("https://anilist.co/settings/developer") }) {
+                        Text("Open AniList developer settings")
+                    }
+
+                    Text(
+                        "MyAnimeList: create an app at myanimelist.net/apiconfig, complete the OAuth flow, then paste the access token. Tokens expire after about a month.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextButton(onClick = { uriHandler.openUri("https://myanimelist.net/apiconfig") }) {
+                        Text("Open MAL API settings")
+                    }
                 }
             }
 
-            updateStatus?.let {
+            SettingsSection("Notifications") {
+                PreferenceSwitch(
+                    title = "New episode alerts",
+                    description = "Checks your AniList watching list every 6 hours.",
+                    checked = notificationsEnabled,
+                    onCheckedChange = { container.settings.setNotificationsEnabled(it) }
+                )
+                TextButton(onClick = { container.checkNewEpisodesNow() }) {
+                    Text("Check now")
+                }
+            }
+
+            SettingsSection("Updates") {
                 Text(
-                    it,
+                    "Installed version ${BuildConfig.VERSION_NAME}. Updates come from GitHub releases and are installed by Android.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+
+                when {
+                    updateDownloading -> {
+                        LinearProgressIndicator(
+                            progress = { updateProgress / 100f },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            "Downloading $updateProgress%",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    updateFile != null -> Button(
+                        onClick = {
+                            updateStatus = when (container.updates.install(updateFile!!)) {
+                                InstallResult.STARTED -> "Confirm the install in the dialog."
+
+                                InstallResult.NEEDS_PERMISSION ->
+                                    "Allow installs from this app, then tap Install again."
+
+                                InstallResult.SIGNATURE_MISMATCH ->
+                                    "This update is signed with a different key, so Android will not " +
+                                        "install it over the current app. Export a backup, uninstall " +
+                                        "once, then restore it."
+
+                                InstallResult.FAILED -> "Could not start the install. Download it again."
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Install ${updateInfo?.version.orEmpty()}".trim())
+                    }
+
+                    updateInfo != null -> {
+                        Button(
+                            onClick = {
+                                updateInfo?.let { info ->
+                                    scope.launch {
+                                        updateDownloading = true
+                                        updateProgress = 0
+                                        runCatching {
+                                            container.updates.download(info) { updateProgress = it }
+                                        }.onSuccess {
+                                            updateFile = it
+                                            updateStatus = "Downloaded. Tap Install to finish."
+                                        }.onFailure {
+                                            updateStatus = "Download failed: ${it.message}"
+                                        }
+                                        updateDownloading = false
+                                    }
+                                }
+                            },
+                            enabled = !updateChecking,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Download version ${updateInfo?.version.orEmpty()}".trim())
+                        }
+                        TextButton(
+                            onClick = { checkForUpdates(true) },
+                            enabled = !updateChecking
+                        ) {
+                            Text(if (updateChecking) "Checking" else "Check again")
+                        }
+                    }
+
+                    else -> Button(
+                        onClick = { checkForUpdates(true) },
+                        enabled = !updateChecking,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (updateChecking) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(if (updateChecking) "Checking" else "Check for updates")
+                    }
+                }
+
+                updateStatus?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
-            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-
-            Text("Watch data", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Progress and watched episodes live on this device. Export a backup before " +
-                    "uninstalling, then import it after installing again.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { exportBackup.launch("skianime-watch.json") },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Export") }
-                OutlinedButton(
-                    onClick = { importBackup.launch(arrayOf("application/json", "*/*")) },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Import") }
-            }
-            backupStatus?.let {
+            SettingsSection("Watch data") {
                 Text(
-                    it,
+                    "Progress and watched episodes live on this device. Export a backup before " +
+                        "uninstalling, then import it after installing again.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { exportBackup.launch("skianime-watch.json") },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Export") }
+                    OutlinedButton(
+                        onClick = { importBackup.launch(arrayOf("application/json", "*/*")) },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Import") }
+                }
+                backupStatus?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }

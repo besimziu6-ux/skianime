@@ -16,10 +16,13 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -43,6 +47,24 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.skianime.app.AppContainer
 import com.skianime.app.data.UpdateInfo
+
+@Composable
+private fun navItemColors() = NavigationBarItemDefaults.colors(
+    selectedIconColor = MaterialTheme.colorScheme.primary,
+    selectedTextColor = MaterialTheme.colorScheme.primary,
+    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+)
+
+@Composable
+private fun navRailItemColors() = NavigationRailItemDefaults.colors(
+    selectedIconColor = MaterialTheme.colorScheme.primary,
+    selectedTextColor = MaterialTheme.colorScheme.primary,
+    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+)
 
 private data class TopLevelDestination(
     val route: String,
@@ -94,15 +116,26 @@ fun SkianimeRoot(container: AppContainer, initialAnimeId: Int = 0) {
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (showBar && !useRail) {
-                NavigationBar {
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    tonalElevation = 0.dp
+                ) {
                     destinations.forEach { destination ->
                         NavigationBarItem(
                             selected = route == destination.route,
                             onClick = { navigateTo(destination.route) },
+                            colors = navItemColors(),
                             icon = {
-                                Icon(destination.icon, contentDescription = destination.label)
+                                Icon(destination.icon, contentDescription = null)
                             },
-                            label = { Text(destination.label) }
+                            label = {
+                                Text(
+                                    text = destination.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         )
                     }
                 }
@@ -115,14 +148,18 @@ fun SkianimeRoot(container: AppContainer, initialAnimeId: Int = 0) {
                 .padding(bottom = padding.calculateBottomPadding())
         ) {
             if (useRail) {
-                NavigationRail(modifier = Modifier.fillMaxHeight()) {
+                NavigationRail(
+                    modifier = Modifier.fillMaxHeight(),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                ) {
                     Spacer(Modifier.height(12.dp))
                     destinations.forEach { destination ->
                         NavigationRailItem(
                             selected = route == destination.route,
                             onClick = { navigateTo(destination.route) },
+                            colors = navRailItemColors(),
                             icon = {
-                                Icon(destination.icon, contentDescription = destination.label)
+                                Icon(destination.icon, contentDescription = null)
                             },
                             label = { Text(destination.label) }
                         )
@@ -135,60 +172,60 @@ fun SkianimeRoot(container: AppContainer, initialAnimeId: Int = 0) {
                 startDestination = "home",
                 modifier = Modifier.weight(1f)
             ) {
-            composable("home") {
-                HomeScreen(container, onOpen = { navController.navigate("detail/$it") })
-            }
+                composable("home") {
+                    HomeScreen(container, onOpen = { navController.navigate("detail/$it") })
+                }
 
-            composable("catalog") {
-                CatalogScreen(container, onOpen = { navController.navigate("detail/$it") })
-            }
+                composable("catalog") {
+                    CatalogScreen(container, onOpen = { navController.navigate("detail/$it") })
+                }
 
-            composable("calendar") {
-                CalendarScreen(container, onOpen = { navController.navigate("detail/$it") })
-            }
+                composable("calendar") {
+                    CalendarScreen(container, onOpen = { navController.navigate("detail/$it") })
+                }
 
-            composable("search") {
-                SearchScreen(container, onOpen = { navController.navigate("detail/$it") })
-            }
+                composable("search") {
+                    SearchScreen(container, onOpen = { navController.navigate("detail/$it") })
+                }
 
-            composable("settings") {
-                SettingsScreen(container)
-            }
+                composable("settings") {
+                    SettingsScreen(container)
+                }
 
-            composable(
-                route = "detail/{id}",
-                arguments = listOf(navArgument("id") { type = NavType.IntType })
-            ) { entry ->
-                DetailScreen(
-                    container = container,
-                    animeId = entry.arguments?.getInt("id") ?: 0,
-                    onBack = { navController.popBackStack() },
-                    onPlay = { anime, episode ->
-                        navController.navigate("player/${anime.id}/$episode")
-                    }
-                )
-            }
-
-            composable(
-                route = "player/{id}/{ep}",
-                arguments = listOf(
-                    navArgument("id") { type = NavType.IntType },
-                    navArgument("ep") { type = NavType.IntType }
-                )
-            ) { entry ->
-                val id = entry.arguments?.getInt("id") ?: 0
-                PlayerScreen(
-                    container = container,
-                    animeId = id,
-                    episode = entry.arguments?.getInt("ep") ?: 1,
-                    onBack = { navController.popBackStack() },
-                    onNextEpisode = { next ->
-                        navController.navigate("player/$id/$next") {
-                            popUpTo("player/{id}/{ep}") { inclusive = true }
+                composable(
+                    route = "detail/{id}",
+                    arguments = listOf(navArgument("id") { type = NavType.IntType })
+                ) { entry ->
+                    DetailScreen(
+                        container = container,
+                        animeId = entry.arguments?.getInt("id") ?: 0,
+                        onBack = { navController.popBackStack() },
+                        onPlay = { anime, episode ->
+                            navController.navigate("player/${anime.id}/$episode")
                         }
-                    }
-                )
-            }
+                    )
+                }
+
+                composable(
+                    route = "player/{id}/{ep}",
+                    arguments = listOf(
+                        navArgument("id") { type = NavType.IntType },
+                        navArgument("ep") { type = NavType.IntType }
+                    )
+                ) { entry ->
+                    val id = entry.arguments?.getInt("id") ?: 0
+                    PlayerScreen(
+                        container = container,
+                        animeId = id,
+                        episode = entry.arguments?.getInt("ep") ?: 1,
+                        onBack = { navController.popBackStack() },
+                        onNextEpisode = { next ->
+                            navController.navigate("player/$id/$next") {
+                                popUpTo("player/{id}/{ep}") { inclusive = true }
+                            }
+                        }
+                    )
+                }
             }
         }
     }
