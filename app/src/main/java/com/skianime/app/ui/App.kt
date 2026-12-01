@@ -1,6 +1,12 @@
 package com.skianime.app.ui
 
+import android.content.pm.PackageManager
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
@@ -12,6 +18,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -23,6 +31,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -55,6 +66,22 @@ fun SkianimeRoot(container: AppContainer, initialAnimeId: Int = 0) {
     val showBar = destinations.any { it.route == route }
     var pendingUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
 
+    val configuration = LocalConfiguration.current
+    val context = LocalContext.current
+    val isTv = remember(context) {
+        context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    }
+    // A rail keeps the navigation out of the way on tablets and televisions.
+    val useRail = showBar && (isTv || configuration.screenWidthDp >= 600)
+
+    fun navigateTo(target: String) {
+        navController.navigate(target) {
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
     LaunchedEffect(initialAnimeId) {
         if (initialAnimeId > 0) navController.navigate("detail/$initialAnimeId")
     }
@@ -66,20 +93,12 @@ fun SkianimeRoot(container: AppContainer, initialAnimeId: Int = 0) {
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            if (showBar) {
+            if (showBar && !useRail) {
                 NavigationBar {
                     destinations.forEach { destination ->
                         NavigationBarItem(
                             selected = route == destination.route,
-                            onClick = {
-                                navController.navigate(destination.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
+                            onClick = { navigateTo(destination.route) },
                             icon = {
                                 Icon(destination.icon, contentDescription = destination.label)
                             },
@@ -90,11 +109,32 @@ fun SkianimeRoot(container: AppContainer, initialAnimeId: Int = 0) {
             }
         }
     ) { padding ->
-        NavHost(
-            navController = navController,
-            startDestination = "home",
-            modifier = Modifier.padding(bottom = padding.calculateBottomPadding())
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = padding.calculateBottomPadding())
         ) {
+            if (useRail) {
+                NavigationRail(modifier = Modifier.fillMaxHeight()) {
+                    Spacer(Modifier.height(12.dp))
+                    destinations.forEach { destination ->
+                        NavigationRailItem(
+                            selected = route == destination.route,
+                            onClick = { navigateTo(destination.route) },
+                            icon = {
+                                Icon(destination.icon, contentDescription = destination.label)
+                            },
+                            label = { Text(destination.label) }
+                        )
+                    }
+                }
+            }
+
+            NavHost(
+                navController = navController,
+                startDestination = "home",
+                modifier = Modifier.weight(1f)
+            ) {
             composable("home") {
                 HomeScreen(container, onOpen = { navController.navigate("detail/$it") })
             }
@@ -148,6 +188,7 @@ fun SkianimeRoot(container: AppContainer, initialAnimeId: Int = 0) {
                         }
                     }
                 )
+            }
             }
         }
     }

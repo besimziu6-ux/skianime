@@ -12,6 +12,7 @@ class AnimeRepository(
     private val anihq: AniHqProvider,
     private val anilight: AniLightProvider,
     private val anikoto: AnikotoProvider,
+    private val anicrush: AniCrushProvider,
     private val oneTwoThree: OneTwoThreeAnimeProvider,
     private val settings: SettingsStore
 ) {
@@ -54,7 +55,8 @@ class AnimeRepository(
             "AniZone" to { anizone.episodes(anime) },
             "AniHQ" to { anihq.episodes(anime) },
             "AniLight" to { anilight.episodes(anime) },
-            "Anikoto" to { anikoto.episodes(anime) }
+            "Anikoto" to { anikoto.episodes(anime) },
+            "AniCrush" to { anicrush.episodes(anime) }
         )
         val errors = mutableListOf<String>()
         for ((name, call) in attempts) {
@@ -86,12 +88,14 @@ class AnimeRepository(
             attempts += "123Anime" to { oneTwoThree.sources(anime, episode, audio) }
             attempts += "AniHQ" to { anihq.sources(anime, episode, audio) }
             attempts += "Anikoto" to { anikoto.sources(anime, episode, audio) }
+            attempts += "AniCrush" to { anicrush.sources(anime, episode, audio) }
             attempts += "AniZone" to { anizone.sources(anime, episode, audio) }
         } else {
             attempts += "AniZone" to { anizone.sources(anime, episode, audio) }
             attempts += "AniHQ" to { anihq.sources(anime, episode, audio) }
             attempts += "AniLight" to { anilight.sources(anime, episode, audio) }
             attempts += "Anikoto" to { anikoto.sources(anime, episode, audio) }
+            attempts += "AniCrush" to { anicrush.sources(anime, episode, audio) }
             attempts += "123Anime" to { oneTwoThree.sources(anime, episode, audio) }
         }
 

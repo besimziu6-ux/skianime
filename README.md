@@ -22,7 +22,7 @@ Everything runs on the device. There is no backend and no bundled API keys. Toke
 - Weekly airing calendar grouped by day
 - Search across AniList's catalogue
 - Detail screen with cover, score, genres, and synopsis
-- Episode list resolved on device from five providers, with automatic fallback
+- Episode list resolved on device from six providers, with automatic fallback
 - HLS and MP4 playback with ExoPlayer, including a subtitle picker
 - Sub and dub switching from the player or Settings
 - Automatic fallback to the next source when playback errors or never starts
@@ -33,10 +33,12 @@ Everything runs on the device. There is no backend and no bundled API keys. Toke
 - Material 3 UI with light, dark, and system theme modes, plus Material You dynamic color on Android 12+
 - Player opens in landscape and hides system bars while it runs
 - Subtitle picker with an off switch, defaulting to the English track
+- Navigation rail on tablets and an Android TV launcher entry with remote-friendly focus
+- Watch-data export and import, so a reinstall does not lose progress
 
 ## Build
 
-Requirements: JDK 17 or newer, Android SDK 36. The app runs on Android 7.1 (API 25) and up, and targets API 36.
+Requirements: JDK 17 or newer, Android SDK 36. The app runs on Android 7.1 (API 25) and up, and targets API 36. The build ships 32-bit (`armeabi-v7a`, `x86`) and 64-bit (`arm64-v8a`, `x86_64`) native libraries.
 
 ```bash
 ./gradlew :app:assembleDebug
@@ -62,9 +64,9 @@ Tracking uses the service you pick in the "Add to list" dialog. AniList entries 
 
 ## Playback
 
-Five providers are tried in order until one returns a stream. For subbed playback the order is AniZone, AniHQ, AniLight, Anikoto, then 123Anime. For dubs it is AniLight, 123Anime, AniHQ, Anikoto, then AniZone.
+Six providers are tried in order until one returns a stream. For subbed playback the order is AniZone, AniHQ, AniLight, Anikoto, AniCrush, then 123Anime. For dubs it is AniLight, 123Anime, AniHQ, Anikoto, AniCrush, then AniZone. A provider that can only offer a browser player page is held back until every provider with a direct stream has been tried.
 
-`AniZoneProvider` searches AniZone by title, matches the best result, reads the show page, and pulls the HLS manifest and subtitle tracks out of the player payload. `AniHqProvider` uses the WordPress AJAX search, resolves the series post and episode list, and reads the sub or dub embed out of the page. `AniLightProvider` matches on AniList ids, verifies a source session, and resolves MP4 streams plus VTT subtitles through signed tokens. `AnikotoProvider` searches by title, walks the episode and server AJAX endpoints, then decrypts the MegaPlay payload. `OneTwoThreeAnimeProvider` searches the title, requests the episode info, reads the embed page, and resolves the HLS source.
+`AniZoneProvider` searches AniZone by title, matches the best result, reads the show page, and pulls the HLS manifest and subtitle tracks out of the player payload. `AniHqProvider` uses the WordPress AJAX search, resolves the series post and episode list, and reads the sub or dub embed out of the page. `AniLightProvider` matches on AniList ids, verifies a source session, and resolves MP4 streams plus VTT subtitles through signed tokens. `AnikotoProvider` searches by title, walks the episode and server AJAX endpoints, then decrypts the MegaPlay payload. `AniCrushProvider` looks the title up in AniCrush's catalogue API to get its MyAnimeList id and plays it through MegaPlay. `OneTwoThreeAnimeProvider` searches the title, requests the episode info, reads the embed page, and resolves the HLS source. `MegaPlayResolver` holds the MegaPlay decoding shared by Anikoto and AniCrush.
 
 Streams play through ExoPlayer with the provider page sent as `Referer`. Subtitles are side-loaded with the same headers, so external VTT and ASS tracks render as tracks rather than being ignored. When a provider hands back a player page instead of a file, `EmbedResolver` opens the page, pulls the direct HLS or MP4 out of it, and verifies the manifest before playback. A page that cannot be resolved falls back to an in-app WebView, and the next provider is tried first.
 

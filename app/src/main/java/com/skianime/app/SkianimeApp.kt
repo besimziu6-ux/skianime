@@ -11,6 +11,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.skianime.app.data.AniCrushProvider
 import com.skianime.app.data.AniHqProvider
 import com.skianime.app.data.AniLightProvider
 import com.skianime.app.data.AniListApi
@@ -83,6 +84,7 @@ class AppContainer(private val context: Context) {
     private val anihq = AniHqProvider(client)
     private val anilight = AniLightProvider(client)
     private val anikoto = AnikotoProvider(client)
+    private val anicrush = AniCrushProvider(client)
     private val oneTwoThree = OneTwoThreeAnimeProvider(client)
 
     val notifier = EpisodeNotifier(context, settings, anilist)
@@ -94,6 +96,7 @@ class AppContainer(private val context: Context) {
         anihq = anihq,
         anilight = anilight,
         anikoto = anikoto,
+        anicrush = anicrush,
         oneTwoThree = oneTwoThree,
         settings = settings
     )

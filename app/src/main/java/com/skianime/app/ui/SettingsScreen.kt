@@ -1,5 +1,7 @@
 package com.skianime.app.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +19,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -36,16 +39,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skianime.app.AppContainer
 import com.skianime.app.BuildConfig
 import com.skianime.app.data.AudioPreference
+import com.skianime.app.data.InstallResult
 import com.skianime.app.data.ThemeMode
 import com.skianime.app.data.TrackService
 import com.skianime.app.data.UpdateInfo
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -70,8 +77,49 @@ fun SettingsScreen(container: AppContainer) {
     var updateChecking by remember { mutableStateOf(false) }
     var updateDownloading by remember { mutableStateOf(false) }
     var updateProgress by remember { mutableIntStateOf(0) }
+    var backupStatus by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+
+    val exportBackup = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val writer = context.contentResolver.openOutputStream(uri)?.bufferedWriter()
+                        ?: error("Could not open that file")
+                    writer.use { it.write(container.watch.export()) }
+                }
+            }.onSuccess {
+                backupStatus = "Watch data exported."
+            }.onFailure {
+                backupStatus = "Export failed: ${it.message}"
+            }
+        }
+    }
+
+    val importBackup = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()
+                        ?.use { it.readText() }
+                        ?: error("Could not read that file")
+                    container.watch.import(raw)
+                }
+            }.onSuccess { restored ->
+                backupStatus = "Restored $restored watch data entries."
+            }.onFailure {
+                backupStatus = "Import failed: ${it.message}"
+            }
+        }
+    }
 
     fun checkForUpdates(manual: Boolean) {
         if (updateChecking || updateDownloading) return
@@ -328,9 +376,15 @@ fun SettingsScreen(container: AppContainer) {
 
                 updateFile != null -> Button(
                     onClick = {
-                        val started = container.updates.install(updateFile!!)
-                        if (!started) {
-                            updateStatus = "Allow installs from this app, then tap Install again."
+                        updateStatus = when (container.updates.install(updateFile!!)) {
+                            InstallResult.STARTED -> "Confirm the install in the dialog."
+                            InstallResult.NEEDS_PERMISSION ->
+                                "Allow installs from this app, then tap Install again."
+                            InstallResult.SIGNATURE_MISMATCH ->
+                                "This update is signed with a different key, so Android will not " +
+                                    "install it over the current app. Export a backup, uninstall " +
+                                    "once, then restore it."
+                            InstallResult.FAILED -> "Could not start the install. Download it again."
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
@@ -388,6 +442,33 @@ fun SettingsScreen(container: AppContainer) {
             }
 
             updateStatus?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+
+            Text("Watch data", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Progress and watched episodes live on this device. Export a backup before " +
+                    "uninstalling, then import it after installing again.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { exportBackup.launch("skianime-watch.json") },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Export") }
+                OutlinedButton(
+                    onClick = { importBackup.launch(arrayOf("application/json", "*/*")) },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Import") }
+            }
+            backupStatus?.let {
                 Text(
                     it,
                     style = MaterialTheme.typography.bodySmall,

@@ -112,10 +112,45 @@ class WatchStore(context: Context) {
         prefs.edit().putString(KEY_CONTINUE, array.toString()).apply()
     }
 
-    private fun watchedKey(animeId: Int) = "watched_$animeId"
+    /** Everything this store owns, so progress can survive an uninstall. */
+    fun export(): String {
+        val watched = JSONObject()
+        for ((key, value) in prefs.all) {
+            if (key == KEY_CONTINUE || key.startsWith(PREFIX_WATCHED)) {
+                watched.put(key, value?.toString().orEmpty())
+            }
+        }
+        return JSONObject()
+            .put("version", BACKUP_VERSION)
+            .put("watched", watched)
+            .toString(2)
+    }
+
+    fun import(raw: String): Int {
+        val root = runCatching { JSONObject(raw) }.getOrNull()
+            ?: error("That file is not a skianime backup")
+        val watched = root.optJSONObject("watched") ?: error("That file is not a skianime backup")
+
+        val editor = prefs.edit()
+        var restored = 0
+        for (key in watched.keys()) {
+            if (key != KEY_CONTINUE && !key.startsWith(PREFIX_WATCHED)) continue
+            editor.putString(key, watched.optString(key))
+            restored++
+        }
+        editor.apply()
+
+        watchedCache.clear()
+        _continueWatching.value = loadContinue()
+        return restored
+    }
+
+    private fun watchedKey(animeId: Int) = "$PREFIX_WATCHED$animeId"
 
     private companion object {
         const val KEY_CONTINUE = "continue_watching"
+        const val PREFIX_WATCHED = "watched_"
         const val MAX_CONTINUE = 24
+        const val BACKUP_VERSION = 1
     }
 }

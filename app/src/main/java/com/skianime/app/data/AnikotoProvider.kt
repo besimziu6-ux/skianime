@@ -3,17 +3,17 @@ package com.skianime.app.data
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
-class AnikotoProvider(private val client: OkHttpClient) {
+class AnikotoProvider(
+    private val client: OkHttpClient,
+    private val megaPlay: MegaPlayResolver = MegaPlayResolver(client)
+) {
 
     suspend fun episodes(anime: Anime): List<Episode> = withContext(Dispatchers.IO) {
         val show = resolveShow(anime)
@@ -216,7 +216,7 @@ class AnikotoProvider(private val client: OkHttpClient) {
             )
         }
 
-        val mega = resolveMegaPlay(embed)
+        val mega = megaPlay.resolve(embed, "$SITE/")
         return EpisodeSources(
             url = mega.url,
             pageUrl = mega.pageUrl,
@@ -229,108 +229,6 @@ class AnikotoProvider(private val client: OkHttpClient) {
             },
             audio = audio,
             provider = "Anikoto"
-        )
-    }
-
-    private fun resolveMegaPlay(embedUrl: String): MegaPlayData {
-        val uri = runCatching { Uri.parse(embedUrl) }.getOrNull()
-        val origin = uri?.let { "${it.scheme}://${it.host}" }
-            ?: error("Anikoto embed host missing")
-        val page = get(
-            url = embedUrl,
-            referer = "$SITE/",
-            accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            origin = origin,
-            xhr = true
-        )
-
-        val contentId = FILE_TITLE.find(page)?.groupValues?.get(1)
-            ?: DATA_ID.find(page)?.groupValues?.get(1)
-            ?: FILE_ID.find(page)?.groupValues?.get(1)
-            ?: error("Anikoto MegaPlay id missing")
-        val sParam = uri?.getQueryParameter("s").orEmpty()
-
-        val candidates = buildList {
-            if (sParam.isNotBlank() && sParam != "other") {
-                add("$origin/stream/getSources?id=${encode(contentId)}&platform=OTHER&st=${encode(sParam)}")
-            }
-            add("$origin/stream/getSources?id=${encode(contentId)}&platform=OTHER")
-        }
-
-        var payload: JSONObject? = null
-        for (candidate in candidates) {
-            val response = execute(
-                url = candidate,
-                referer = embedUrl,
-                accept = "application/json, text/plain, */*",
-                origin = origin,
-                xhr = true
-            )
-            if (response.code !in 200..299) continue
-            val json = runCatching { JSONObject(response.body) }.getOrNull() ?: continue
-            if (json.optString("enc").isNotBlank()) {
-                payload = json
-                break
-            }
-        }
-        val encrypted = payload?.optString("enc").orEmpty()
-        if (encrypted.isEmpty()) error("Anikoto MegaPlay payload missing")
-
-        val body = JSONObject().put("text", encrypted).toString()
-            .toRequestBody("application/json; charset=utf-8".toMediaType())
-        val request = Request.Builder()
-            .url(DECRYPT_API)
-            .header("User-Agent", USER_AGENT)
-            .header("Accept", "application/json")
-            .post(body)
-            .build()
-        val decoded = client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("Anikoto decrypt HTTP ${response.code}")
-            JSONObject(response.body?.string().orEmpty())
-        }
-        if (decoded.optInt("status", 0) != 200) error("Anikoto decrypt failed")
-
-        val result = decoded.opt("result")
-        val url = when (result) {
-            is JSONObject -> result.optString("file").takeIf { it.isNotBlank() }
-                ?: result.optJSONArray("sources")?.let { array ->
-                    (0 until array.length()).firstNotNullOfOrNull { index ->
-                        val item = array.optJSONObject(index) ?: return@firstNotNullOfOrNull null
-                        listOf("file", "url", "src")
-                            .firstNotNullOfOrNull { key ->
-                                item.optString(key).takeIf { it.isNotBlank() }
-                            }
-                    }
-                }.orEmpty()
-            is String -> result
-            else -> ""
-        }.trim()
-        if (url.isEmpty()) error("Anikoto MegaPlay stream missing")
-
-        val subtitles = mutableListOf<Subtitle>()
-        val tracks = payload?.optJSONArray("tracks")
-        if (tracks != null) {
-            for (index in 0 until tracks.length()) {
-                val track = tracks.optJSONObject(index) ?: continue
-                val kind = track.optString("kind")
-                if (kind.isNotBlank() && !kind.equals("captions", ignoreCase = true)) continue
-                val file = track.optString("file").trim()
-                if (file.isEmpty()) continue
-                val label = track.optString("label").trim()
-                subtitles += Subtitle(
-                    url = absoluteUrl(file, origin),
-                    label = label.ifBlank { "Subtitles" },
-                    language = label.ifBlank { "und" },
-                    isDefault = track.optBoolean("default", false),
-                    format = if (file.contains(".vtt", ignoreCase = true)) "vtt" else null
-                )
-            }
-        }
-
-        return MegaPlayData(
-            url = absoluteUrl(url, origin),
-            pageUrl = "$origin/",
-            subtitles = subtitles
         )
     }
 
@@ -394,7 +292,6 @@ class AnikotoProvider(private val client: OkHttpClient) {
 
     private companion object {
         const val SITE = "https://anikoto.cz"
-        const val DECRYPT_API = "https://enc-dec.app/api/dec-megaplay"
         const val USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36"
@@ -413,9 +310,6 @@ class AnikotoProvider(private val client: OkHttpClient) {
             RegexOption.IGNORE_CASE
         )
         val LIST_ITEM = Regex("""<li\b([^>]*)>([\s\S]*?)</li>""", RegexOption.IGNORE_CASE)
-        val FILE_TITLE = Regex("""<title>(?:File (\d+)|Error) - MegaPlay</title>""", RegexOption.IGNORE_CASE)
-        val DATA_ID = Regex("""\bdata-id\s*=\s*["'](\d+)["']""", RegexOption.IGNORE_CASE)
-        val FILE_ID = Regex("""\bfileId["']?\s*[:=]\s*["']?(\d+)""", RegexOption.IGNORE_CASE)
     }
 }
 
@@ -429,5 +323,4 @@ private data class KotoShow(
 private data class ScoredKoto(val show: KotoShow, val score: Double)
 private data class KotoRow(val number: Int, val ids: String, val url: String)
 private data class KotoServer(val linkId: String, val name: String, val audio: AudioPreference?)
-private data class MegaPlayData(val url: String, val pageUrl: String, val subtitles: List<Subtitle>)
 private data class KotoResponse(val code: Int, val body: String)
