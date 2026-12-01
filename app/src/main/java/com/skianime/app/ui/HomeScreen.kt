@@ -97,21 +97,7 @@ fun HomeScreen(container: AppContainer, onOpen: (Int) -> Unit) {
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Color.Transparent
                 ),
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "skianime",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = ".",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                },
+                title = { BrandLogo() },
                 actions = {
                     IconButton(onClick = { attempt++ }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh")
