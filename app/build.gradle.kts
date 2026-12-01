@@ -15,8 +15,13 @@ android {
         applicationId = "com.skianime.app"
         minSdk = 25
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.6.0"
+        versionCode = 7
+        versionName = "0.7.0"
+
+        ndk {
+            // Keep 32-bit devices installable alongside 64-bit ones.
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+        }
     }
 
     signingConfigs {

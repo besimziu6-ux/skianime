@@ -1,12 +1,17 @@
 package com.skianime.app.data
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import android.content.pm.Signature
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.skianime.app.BuildConfig
+import com.skianime.app.InstallReceiver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -14,6 +19,7 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 
 data class UpdateInfo(
     val version: String,
@@ -21,6 +27,13 @@ data class UpdateInfo(
     val notes: String,
     val size: Long
 )
+
+enum class InstallResult {
+    STARTED,
+    NEEDS_PERMISSION,
+    SIGNATURE_MISMATCH,
+    FAILED
+}
 
 class UpdateChecker(
     private val context: Context,
@@ -98,8 +111,8 @@ class UpdateChecker(
         target
     }
 
-    fun install(file: File): Boolean {
-        if (!file.exists()) return false
+    fun install(file: File): InstallResult {
+        if (!file.exists()) return InstallResult.FAILED
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !context.packageManager.canRequestPackageInstalls()
@@ -109,9 +122,48 @@ class UpdateChecker(
                 Uri.parse("package:${context.packageName}")
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(settings)
-            return false
+            return InstallResult.NEEDS_PERMISSION
         }
 
+        // Android refuses to replace an app with one signed by a different key,
+        // and the failure dialog is not clear about why. Say so up front.
+        if (isSignedDifferently(file)) return InstallResult.SIGNATURE_MISMATCH
+
+        val sessionStarted = runCatching { installSession(file) }.getOrDefault(false)
+        if (sessionStarted) return InstallResult.STARTED
+
+        return runCatching { installViaIntent(file) }
+            .getOrDefault(false)
+            .let { if (it) InstallResult.STARTED else InstallResult.FAILED }
+    }
+
+    private fun installSession(file: File): Boolean {
+        val installer = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(
+            PackageInstaller.SessionParams.MODE_FULL_INSTALL
+        ).apply { setAppPackageName(context.packageName) }
+
+        val sessionId = installer.createSession(params)
+        installer.openSession(sessionId).use { session ->
+            file.inputStream().use { input ->
+                session.openWrite("base.apk", 0L, file.length()).use { output ->
+                    input.copyTo(output, DEFAULT_BUFFER_SIZE)
+                    session.fsync(output)
+                }
+            }
+            val callback = Intent(context, InstallReceiver::class.java)
+                .setAction(InstallReceiver.ACTION_INSTALL_STATUS)
+            var flags = PendingIntent.FLAG_UPDATE_CURRENT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                flags = flags or PendingIntent.FLAG_MUTABLE
+            }
+            val pending = PendingIntent.getBroadcast(context, sessionId, callback, flags)
+            session.commit(pending.intentSender)
+        }
+        return true
+    }
+
+    private fun installViaIntent(file: File): Boolean {
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
@@ -123,6 +175,57 @@ class UpdateChecker(
         }
         context.startActivity(intent)
         return true
+    }
+
+    private fun isSignedDifferently(file: File): Boolean {
+        val installed = installedSignature() ?: return false
+        val candidate = archiveSignature(file) ?: return false
+        return installed != candidate
+    }
+
+    private fun installedSignature(): String? = runCatching {
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            context.packageManager.getPackageInfo(
+                context.packageName,
+                PackageManager.GET_SIGNING_CERTIFICATES
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(
+                context.packageName,
+                PackageManager.GET_SIGNATURES
+            )
+        }
+        digest(info)
+    }.getOrNull()
+
+    private fun archiveSignature(file: File): String? = runCatching {
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            context.packageManager.getPackageArchiveInfo(
+                file.absolutePath,
+                PackageManager.GET_SIGNING_CERTIFICATES
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageArchiveInfo(
+                file.absolutePath,
+                PackageManager.GET_SIGNATURES
+            )
+        }
+        info?.let { digest(it) }
+    }.getOrNull()
+
+    private fun digest(info: android.content.pm.PackageInfo): String? {
+        val signatures: Array<Signature>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners
+        } else {
+            @Suppress("DEPRECATION")
+            info.signatures
+        }
+        val first = signatures?.firstOrNull() ?: return null
+        return MessageDigest.getInstance("SHA-256")
+            .digest(first.toByteArray())
+            .joinToString("") { byte -> "%02x".format(byte) }
     }
 
     private fun isNewer(candidate: String, current: String): Boolean {

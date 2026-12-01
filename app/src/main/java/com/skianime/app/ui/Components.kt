@@ -28,7 +28,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -40,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,8 +54,14 @@ import java.util.Locale
 fun AnimeCard(anime: Anime, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val focused by interaction.collectIsFocusedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.96f else 1f,
+        targetValue = when {
+            pressed -> 0.96f
+            // Remote and keyboard users need to see where they are.
+            focused -> 1.06f
+            else -> 1f
+        },
         animationSpec = tween(120),
         label = "card-press"
     )
@@ -60,6 +69,11 @@ fun AnimeCard(anime: Anime, onClick: () -> Unit, modifier: Modifier = Modifier) 
     Card(
         onClick = onClick,
         interactionSource = interaction,
+        border = if (focused) {
+            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            null
+        },
         modifier = modifier.graphicsLayer {
             scaleX = scale
             scaleY = scale
@@ -116,7 +130,7 @@ fun AnimeGrid(
     header: (@Composable () -> Unit)? = null
 ) {
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(104.dp),
+        columns = GridCells.Adaptive(gridCellWidth()),
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -141,7 +155,7 @@ fun LoadingBox(modifier: Modifier = Modifier) {
 @Composable
 fun AnimeGridSkeleton(count: Int = 10, modifier: Modifier = Modifier) {
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(104.dp),
+        columns = GridCells.Adaptive(gridCellWidth()),
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -227,6 +241,10 @@ fun SectionHeader(title: String, subtitle: String? = null) {
         }
     }
 }
+
+@Composable
+private fun gridCellWidth() =
+    if (LocalConfiguration.current.screenWidthDp >= 600) 132.dp else 104.dp
 
 @Composable
 fun CoverPlaceholder(title: String, modifier: Modifier = Modifier) {
