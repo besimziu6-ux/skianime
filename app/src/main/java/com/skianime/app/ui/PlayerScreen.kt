@@ -17,6 +17,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -34,6 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -90,9 +93,13 @@ import com.skianime.app.data.Anime
 import com.skianime.app.data.AudioPreference
 import com.skianime.app.data.EpisodeSources
 import com.skianime.app.data.PlaybackKind
+import com.skianime.app.data.ProbeState
+import com.skianime.app.data.SourceStatus
 import com.skianime.app.data.Subtitle
 
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 object PlayerPip {
     @Volatile
@@ -123,6 +130,11 @@ fun PlayerScreen(
     var restartToken by remember { mutableIntStateOf(0) }
     var speedIndex by remember { mutableIntStateOf(2) }
     var controlsVisible by remember { mutableStateOf(true) }
+    var preferredProvider by remember(animeId, episode) { mutableStateOf<String?>(null) }
+    var showSourceSheet by remember { mutableStateOf(false) }
+    var sourceStatuses by remember(animeId, episode, audioPreference) {
+        mutableStateOf<List<SourceStatus>>(emptyList())
+    }
     val audioPreference by container.settings.audioPreference.collectAsStateWithLifecycle()
     var loadAttempt by remember(animeId, episode, audioPreference) { mutableIntStateOf(0) }
     var failedProviders by remember(animeId, episode, audioPreference) {
@@ -140,7 +152,7 @@ fun PlayerScreen(
         episodeNumbers.filter { it > episode }.minOrNull()
             ?: anime?.episodes?.takeIf { episode < it }?.let { episode + 1 }
 
-    LaunchedEffect(animeId, episode, audioPreference, loadAttempt) {
+    LaunchedEffect(animeId, episode, audioPreference, loadAttempt, preferredProvider) {
         loading = true
         error = null
         ended = false
@@ -150,7 +162,13 @@ fun PlayerScreen(
             episodeNumbers = runCatching { container.repo.episodes(media) }
                 .getOrDefault(emptyList())
                 .map { it.number }
-            container.repo.sources(media, episode, audioPreference, failedProviders)
+            container.repo.sources(
+                anime = media,
+                episode = episode,
+                audio = audioPreference,
+                exclude = failedProviders,
+                preferred = preferredProvider
+            )
         }.onSuccess {
             sources = it
             subtitles = it.subtitles
@@ -163,6 +181,23 @@ fun PlayerScreen(
         }.onFailure {
             error = it.message ?: "Could not load stream"
             loading = false
+        }
+    }
+
+    LaunchedEffect(showSourceSheet, audioPreference) {
+        if (!showSourceSheet) return@LaunchedEffect
+        val media = anime ?: return@LaunchedEffect
+        val options = container.repo.sourceOptions(audioPreference)
+        sourceStatuses = options.map { SourceStatus(it, ProbeState.CHECKING, null, null) }
+        coroutineScope {
+            for (option in options) {
+                launch {
+                    val status = container.repo.probe(media, episode, audioPreference, option.id)
+                    sourceStatuses = sourceStatuses.map { current ->
+                        if (current.option.id == option.id) status else current
+                    }
+                }
+            }
         }
     }
 
@@ -327,7 +362,8 @@ fun PlayerScreen(
                     Text(
                         text = buildString {
                             append("Episode $episode")
-                            sources?.provider?.let { append(" · $it") }
+                            val name = container.repo.sourceName(sources?.provider)
+                            if (name.isNotBlank()) append(" · $name")
                         },
                         color = Color.White.copy(alpha = 0.7f),
                         style = MaterialTheme.typography.bodySmall
@@ -360,6 +396,22 @@ fun PlayerScreen(
                 }
                 val directPlayback = sources?.kind == PlaybackKind.HLS ||
                     sources?.kind == PlaybackKind.PROGRESSIVE
+                if (sources != null) {
+                    Surface(
+                        onClick = { showSourceSheet = true },
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f))
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.List,
+                            contentDescription = "Switch source",
+                            tint = Color.White,
+                            modifier = Modifier.padding(9.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                }
                 if (directPlayback) {
                     Surface(
                         onClick = {
@@ -387,6 +439,25 @@ fun PlayerScreen(
             }
         }
         }
+    }
+
+    if (showSourceSheet) {
+        SourceSheet(
+            statuses = if (sourceStatuses.isEmpty()) {
+                container.repo.sourceOptions(audioPreference)
+                    .map { SourceStatus(it, ProbeState.CHECKING, null, null) }
+            } else {
+                sourceStatuses
+            },
+            current = sources?.provider ?: preferredProvider,
+            onSelect = { id ->
+                preferredProvider = id
+                failedProviders = emptySet()
+                showSourceSheet = false
+                loadAttempt++
+            },
+            onDismiss = { showSourceSheet = false }
+        )
     }
 
     if (showSubtitleSheet) {
@@ -749,6 +820,107 @@ private fun applySubtitleSelection(
         builder.setPreferredTextLanguage(selected.language)
     }
     player.trackSelectionParameters = builder.build()
+}
+
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SourceSheet(
+    statuses: List<SourceStatus>,
+    current: String?,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp)
+        ) {
+            Text(
+                text = "Sources",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+            )
+            Text(
+                text = "Times show how long each source took to hand back a stream.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)
+            )
+            statuses.forEach { status ->
+                SourceRow(
+                    status = status,
+                    playing = status.option.id == current,
+                    onClick = { onSelect(status.option.id) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourceRow(status: SourceStatus, playing: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(status.option.name, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                status.option.note,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        when (status.state) {
+            ProbeState.CHECKING -> CircularProgressIndicator(
+                modifier = Modifier.size(16.dp),
+                strokeWidth = 2.dp
+            )
+
+            ProbeState.EMBED -> Text(
+                text = "Web only",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            ProbeState.FAILED -> Text(
+                text = "No stream",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+
+            ProbeState.READY -> {
+                val ms = status.latencyMs
+                Text(
+                    text = if (ms != null) "$ms ms" else "",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = when {
+                        ms == null -> MaterialTheme.colorScheme.onSurfaceVariant
+                        ms < 900 -> Color(0xFF4CAF50)
+                        ms < 2200 -> Color(0xFFFFB300)
+                        else -> MaterialTheme.colorScheme.error
+                    }
+                )
+            }
+        }
+        if (playing) {
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                Icons.Default.Check,
+                contentDescription = "Playing",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
 }
 
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
