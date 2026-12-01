@@ -17,11 +17,14 @@ Everything runs on the device. There is no backend and no bundled API keys. Toke
 ## Features
 
 - Seasonal charts from AniList, sorted by popularity
-- Trending spotlight carousel with the top 5 shows
+- Trending spotlight carousel with the top 5 shows, auto-advancing
+- Full catalogue browser with endless scrolling
+- Weekly airing calendar grouped by day
 - Search across AniList's catalogue
 - Detail screen with cover, score, genres, and synopsis
 - Episode list resolved on device from AniZone, with AniHQ as a fallback
-- HLS playback with ExoPlayer, including subtitles
+- HLS playback with ExoPlayer, including a subtitle picker
+- Continue watching, resume position, playback speed, and next episode
 - Track a title on AniList or MyAnimeList
 - New episode notifications for shows on your AniList watching list
 - Material 3 UI with light, dark, and system theme modes, plus Material You dynamic color on Android 12+
@@ -56,7 +59,7 @@ Tracking uses the service you pick in the "Add to list" dialog. AniList entries 
 
 `AniZoneProvider` searches AniZone by title, matches the best result, reads the show page, and pulls the HLS manifest and subtitle tracks out of the player payload. If that fails, `AniHqProvider` searches AniHQ through its WordPress AJAX endpoint, resolves the series post, reads the episode list, and falls back to the episode's embedded player.
 
-AniZone streams play through ExoPlayer with the page sent as `Referer`. AniHQ often serves a VOE embed, which needs a browser, so those episodes open in an in-app WebView. AniCrush is not implemented yet.
+AniZone streams play through ExoPlayer with the page sent as `Referer`. Subtitles are attached as separate side-loaded tracks using the same headers, so ASS and SSA files render with their original styling. AniHQ often serves a VOE embed, which needs a browser, so those episodes open in an in-app WebView. AniCrush is not implemented yet.
 
 Streams come from third-party sites. If their markup changes, episode resolution breaks until the provider is updated.
 
@@ -79,11 +82,13 @@ app/src/main/java/com/skianime/app/
     SettingsStore.kt     token and notification storage
     EpisodeNotifier.kt   new episode checks and notifications
   ui/
-    HomeScreen.kt        trending carousel and seasonal grid
+    HomeScreen.kt        spotlight, continue watching, seasonal grid
+    CatalogScreen.kt     full catalogue with endless scrolling
+    CalendarScreen.kt    weekly airing schedule
     SearchScreen.kt      search
-    DetailScreen.kt      info, episodes, tracking dialog
-    PlayerScreen.kt      ExoPlayer and WebView fallback
-    SettingsScreen.kt    tokens and notifications
+    DetailScreen.kt      info, episodes, watched marks, tracking dialog
+    PlayerScreen.kt      ExoPlayer, subtitles, speed, WebView fallback
+    SettingsScreen.kt    tokens, theme, notifications
 ```
 
 ## Roadmap
@@ -95,8 +100,9 @@ app/src/main/java/com/skianime/app/
 - [x] AniList and MAL list tracking
 - [x] Trending spotlight carousel
 - [x] New episode notifications
+- [x] Catalogue and airing calendar
+- [x] Continue watching and episode progress
 - [ ] In-app OAuth flows
-- [ ] Continue watching and episode progress
 - [ ] AniCrush fallback
 - [ ] Tablet layout
 

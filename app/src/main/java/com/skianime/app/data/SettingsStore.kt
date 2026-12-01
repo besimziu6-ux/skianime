@@ -26,6 +26,7 @@ class SettingsStore(context: Context) {
             ?: ThemeMode.SYSTEM
     )
     private val _dynamicColor = MutableStateFlow(prefs.getBoolean(KEY_DYNAMIC_COLOR, true))
+    private val _searchHistory = MutableStateFlow(loadSearchHistory())
 
     val anilistToken: StateFlow<String> = _anilistToken.asStateFlow()
     val malToken: StateFlow<String> = _malToken.asStateFlow()
@@ -34,6 +35,7 @@ class SettingsStore(context: Context) {
     val notificationsEnabled: StateFlow<Boolean> = _notificationsEnabled.asStateFlow()
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
     val dynamicColor: StateFlow<Boolean> = _dynamicColor.asStateFlow()
+    val searchHistory: StateFlow<List<String>> = _searchHistory.asStateFlow()
 
     fun setAnilistToken(value: String) {
         prefs.edit().putString(KEY_ANILIST, value).apply()
@@ -70,6 +72,33 @@ class SettingsStore(context: Context) {
         _dynamicColor.value = value
     }
 
+    fun addSearch(query: String) {
+        val text = query.trim()
+        if (text.isEmpty()) return
+        val updated = (listOf(text) + _searchHistory.value.filterNot {
+            it.equals(text, ignoreCase = true)
+        }).take(MAX_SEARCH_HISTORY)
+        prefs.edit().putString(KEY_SEARCH_HISTORY, updated.joinToString("\u001f")).apply()
+        _searchHistory.value = updated
+    }
+
+    fun removeSearch(query: String) {
+        val updated = _searchHistory.value.filterNot { it == query }
+        prefs.edit().putString(KEY_SEARCH_HISTORY, updated.joinToString("\u001f")).apply()
+        _searchHistory.value = updated
+    }
+
+    fun clearSearchHistory() {
+        prefs.edit().remove(KEY_SEARCH_HISTORY).apply()
+        _searchHistory.value = emptyList()
+    }
+
+    private fun loadSearchHistory(): List<String> =
+        prefs.getString(KEY_SEARCH_HISTORY, null)
+            ?.split('\u001f')
+            ?.filter { it.isNotBlank() }
+            .orEmpty()
+
     private companion object {
         const val KEY_ANILIST = "anilist_token"
         const val KEY_MAL = "mal_token"
@@ -78,5 +107,7 @@ class SettingsStore(context: Context) {
         const val KEY_NOTIFICATIONS = "notifications_enabled"
         const val KEY_THEME = "theme_mode"
         const val KEY_DYNAMIC_COLOR = "dynamic_color"
+        const val KEY_SEARCH_HISTORY = "search_history"
+        const val MAX_SEARCH_HISTORY = 12
     }
 }
