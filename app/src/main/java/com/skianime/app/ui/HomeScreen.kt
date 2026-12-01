@@ -1,5 +1,6 @@
 package com.skianime.app.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -17,18 +19,21 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -86,9 +91,27 @@ fun HomeScreen(container: AppContainer, onOpen: (Int) -> Unit) {
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("skianime", fontWeight = FontWeight.Bold) },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent
+                ),
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "skianime",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = ".",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                },
                 actions = {
                     IconButton(onClick = { attempt++ }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh")
@@ -103,26 +126,41 @@ fun HomeScreen(container: AppContainer, onOpen: (Int) -> Unit) {
                 refreshing = true
                 attempt++
             },
-            modifier = Modifier.padding(padding)
+            modifier = Modifier
+                .padding(padding)
+                .background(
+                    // A faint accent glow behind the hero instead of a flat black page.
+                    Brush.verticalGradient(
+                        0f to MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                        0.35f to MaterialTheme.colorScheme.background,
+                        1f to MaterialTheme.colorScheme.background
+                    )
+                )
         ) {
             when {
                 loading && animeList.isEmpty() -> AnimeGridSkeleton()
+
                 error != null && animeList.isEmpty() -> ErrorBox(
                     error!!,
                     onRetry = { attempt++ }
                 )
+
                 else -> AnimeGrid(
                     animes = animeList,
                     onOpen = onOpen,
                     header = {
-                        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(26.dp)) {
                             if (trending.isNotEmpty()) {
                                 SpotlightCarousel(trending, onOpen)
                             }
                             if (continueWatching.isNotEmpty()) {
                                 ContinueWatchingRow(continueWatching, onOpen)
                             }
-                            SectionHeader("This season", "Popular anime right now")
+                            SectionHeader(
+                                title = "This season",
+                                subtitle = "Popular anime right now",
+                                trailing = "${animeList.size} titles"
+                            )
                         }
                     }
                 )
@@ -139,7 +177,7 @@ private fun ContinueWatchingRow(
     Column {
         SectionHeader("Continue watching", "Pick up where you left off")
         LazyRow(
-            contentPadding = PaddingValues(top = 10.dp),
+            contentPadding = PaddingValues(top = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(entries, key = { it.animeId }) { entry ->
@@ -153,42 +191,59 @@ private fun ContinueWatchingRow(
 private fun ContinueCard(entry: ContinueEntry, onClick: () -> Unit) {
     Card(
         onClick = onClick,
-        shape = MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+        ),
         colors = androidx.compose.material3.CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         )
     ) {
-        Column(Modifier.width(104.dp)) {
-            Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
-                AsyncImage(
-                    model = entry.cover,
-                    contentDescription = entry.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                )
-                Surface(
-                    color = Color.Black.copy(alpha = 0.65f),
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
-                ) {
-                    Text(
-                        text = "EP ${entry.episode}",
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        Box(Modifier.width(124.dp).aspectRatio(2f / 3f)) {
+            AsyncImage(
+                model = entry.cover,
+                contentDescription = entry.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            )
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.4f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.92f)
+                        )
                     )
-                }
+            )
+            Surface(
+                color = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(7.dp)
+            ) {
+                Text(
+                    text = "EP ${entry.episode}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                )
             }
             Text(
                 text = entry.title,
+                color = Color.White,
                 style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(horizontal = 9.dp, vertical = 8.dp)
             )
         }
     }
@@ -208,19 +263,12 @@ private fun SpotlightCarousel(animes: List<Anime>, onOpen: (Int) -> Unit) {
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "Trending now",
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = "Top ${animes.size}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionHeader(
+            title = "Trending now",
+            subtitle = "What everyone is watching",
+            trailing = "Top ${animes.size}"
+        )
 
         HorizontalPager(
             state = pagerState,
@@ -246,8 +294,11 @@ private fun SpotlightCarousel(animes: List<Anime>, onOpen: (Int) -> Unit) {
                         .size(if (active) 8.dp else 6.dp)
                         .clip(CircleShape)
                         .background(
-                            if (active) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.surfaceVariant
+                            if (active) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            }
                         )
                 )
             }
@@ -261,19 +312,19 @@ private fun SpotlightCard(anime: Anime, rank: Int, onClick: () -> Unit) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .aspectRatio(16f / 9f)
+                .heightIn(min = 300.dp)
         ) {
             AsyncImage(
                 model = anime.banner ?: anime.cover,
                 contentDescription = anime.displayTitle,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .fillMaxSize()
+                    .matchParentSize()
                     .background(MaterialTheme.colorScheme.surfaceVariant)
             )
             Box(
                 Modifier
-                    .fillMaxSize()
+                    .matchParentSize()
                     .background(
                         Brush.verticalGradient(
                             0f to Color.Black.copy(alpha = 0.1f),
@@ -285,43 +336,86 @@ private fun SpotlightCard(anime: Anime, rank: Int, onClick: () -> Unit) {
             Surface(
                 color = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = CircleShape,
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(14.dp)
             ) {
                 Text(
-                    text = "#$rank",
-                    style = MaterialTheme.typography.labelLarge,
+                    text = "#$rank trending",
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                 )
             }
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                    .padding(start = 18.dp, end = 18.dp, top = 72.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = anime.displayTitle,
                     color = Color.White,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                val meta = listOfNotNull(
-                    anime.score?.let { "$it%" },
-                    anime.seasonYear?.toString(),
-                    anime.genres.take(2).joinToString(", ").takeIf { it.isNotBlank() }
-                ).joinToString(" · ")
-                if (meta.isNotBlank()) {
-                    Text(
-                        text = meta,
-                        color = Color.White.copy(alpha = 0.8f),
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val score = anime.score ?: 0
+                    if (score > 0) {
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.6f),
+                            contentColor = scoreColor(score),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = String.format(java.util.Locale.US, "%.1f", score / 10.0),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                    val meta = listOfNotNull(
+                        anime.seasonYear?.toString(),
+                        anime.genres.take(2).joinToString(" · ").takeIf { it.isNotBlank() }
+                    ).joinToString(" · ")
+                    if (meta.isNotBlank()) {
+                        Text(
+                            text = meta,
+                            color = Color.White.copy(alpha = 0.82f),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Surface(
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shape = CircleShape
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(start = 12.dp, end = 16.dp, top = 7.dp, bottom = 7.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Info,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "View anime",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(start = 4.dp)
+                        )
+                    }
                 }
             }
         }

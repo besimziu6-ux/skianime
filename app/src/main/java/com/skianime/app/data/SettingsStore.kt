@@ -25,7 +25,7 @@ class SettingsStore(context: Context) {
         ThemeMode.entries.firstOrNull { it.name == prefs.getString(KEY_THEME, null) }
             ?: ThemeMode.SYSTEM
     )
-    private val _dynamicColor = MutableStateFlow(prefs.getBoolean(KEY_DYNAMIC_COLOR, true))
+    private val _dynamicColor = MutableStateFlow(prefs.getBoolean(KEY_DYNAMIC_COLOR, false))
     private val _audioPreference = MutableStateFlow(
         AudioPreference.entries.firstOrNull { it.name == prefs.getString(KEY_AUDIO, null) }
             ?: AudioPreference.SUB
