@@ -30,6 +30,8 @@ class SettingsStore(context: Context) {
         AudioPreference.entries.firstOrNull { it.name == prefs.getString(KEY_AUDIO, null) }
             ?: AudioPreference.SUB
     )
+    private val _playbackRelayUrl = MutableStateFlow(prefs.getString(KEY_RELAY_URL, "").orEmpty())
+    private val _playbackRelayToken = MutableStateFlow(prefs.getString(KEY_RELAY_TOKEN, "").orEmpty())
     private val _searchHistory = MutableStateFlow(loadSearchHistory())
 
     val anilistToken: StateFlow<String> = _anilistToken.asStateFlow()
@@ -40,6 +42,8 @@ class SettingsStore(context: Context) {
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
     val dynamicColor: StateFlow<Boolean> = _dynamicColor.asStateFlow()
     val audioPreference: StateFlow<AudioPreference> = _audioPreference.asStateFlow()
+    val playbackRelayUrl: StateFlow<String> = _playbackRelayUrl.asStateFlow()
+    val playbackRelayToken: StateFlow<String> = _playbackRelayToken.asStateFlow()
     val searchHistory: StateFlow<List<String>> = _searchHistory.asStateFlow()
 
     fun setAnilistToken(value: String) {
@@ -82,6 +86,15 @@ class SettingsStore(context: Context) {
         _audioPreference.value = value
     }
 
+    fun setPlaybackRelay(url: String, token: String) {
+        prefs.edit()
+            .putString(KEY_RELAY_URL, url)
+            .putString(KEY_RELAY_TOKEN, token)
+            .apply()
+        _playbackRelayUrl.value = url
+        _playbackRelayToken.value = token
+    }
+
     fun addSearch(query: String) {
         val text = query.trim()
         if (text.isEmpty()) return
@@ -118,6 +131,8 @@ class SettingsStore(context: Context) {
         const val KEY_THEME = "theme_mode"
         const val KEY_DYNAMIC_COLOR = "dynamic_color"
         const val KEY_AUDIO = "audio_preference"
+        const val KEY_RELAY_URL = "playback_relay_url"
+        const val KEY_RELAY_TOKEN = "playback_relay_token"
         const val KEY_SEARCH_HISTORY = "search_history"
         const val MAX_SEARCH_HISTORY = 12
     }

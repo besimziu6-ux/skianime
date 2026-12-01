@@ -41,10 +41,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -134,6 +136,8 @@ fun PlayerScreen(
     var ended by remember { mutableStateOf(false) }
     var restartToken by remember { mutableIntStateOf(0) }
     var speedIndex by remember { mutableIntStateOf(2) }
+    var showSpeedSheet by remember { mutableStateOf(false) }
+    var showControlsMenu by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     var videoQualities by remember { mutableStateOf<List<VideoQualityOption>>(emptyList()) }
     var selectedVideoQualityId by remember(animeId, episode) { mutableStateOf<String?>(null) }
@@ -144,6 +148,8 @@ fun PlayerScreen(
         mutableStateOf<List<SourceStatus>>(emptyList())
     }
     val audioPreference by container.settings.audioPreference.collectAsStateWithLifecycle()
+    val relayUrl by container.settings.playbackRelayUrl.collectAsStateWithLifecycle()
+    val relayToken by container.settings.playbackRelayToken.collectAsStateWithLifecycle()
     var loadAttempt by remember(animeId, episode, audioPreference) { mutableIntStateOf(0) }
     var failedProviders by remember(animeId, episode, audioPreference) {
         mutableStateOf(emptySet<String>())
@@ -239,16 +245,38 @@ fun PlayerScreen(
                     .padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(error!!, color = Color.White, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = {
-                            failedProviders = emptySet()
-                            loadAttempt++
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = Color(0xE61A1718),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "Playback unavailable",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = error.orEmpty(),
+                            color = Color.White.copy(alpha = 0.72f),
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Spacer(Modifier.height(20.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(
+                                onClick = {
+                                    failedProviders = emptySet()
+                                    loadAttempt++
+                                }
+                            ) { Text("Retry") }
+                            Button(onClick = onBack) { Text("Back") }
                         }
-                    ) { Text("Retry") }
-                    Button(onClick = onBack) { Text("Back") }
+                    }
                 }
             }
 
@@ -261,6 +289,8 @@ fun PlayerScreen(
                         playbackSpeed = PLAYBACK_SPEEDS[speedIndex],
                         selectedVideoQualityId = selectedVideoQualityId,
                         onVideoQualitiesChanged = { videoQualities = it },
+                        relayUrl = relayUrl,
+                        relayToken = relayToken,
                         resumePositionMs = container.watch.resumePosition(animeId, episode),
                         restartToken = restartToken,
                         onControlsVisible = { controlsVisible = it },
@@ -331,146 +361,151 @@ fun PlayerScreen(
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.TopCenter)
         ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-        ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(110.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent)
-                        )
-                    )
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .statusBarsPadding()
             ) {
-                Surface(
-                    onClick = onBack,
-                    shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.45f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = Color.White,
-                        modifier = Modifier.padding(10.dp)
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = anime?.displayTitle.orEmpty(),
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    Text(
-                        text = buildString {
-                            append("Episode $episode")
-                            val name = container.repo.sourceName(sources?.provider)
-                            if (name.isNotBlank()) append(" · $name")
-                        },
-                        color = Color.White.copy(alpha = 0.7f),
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-                if (sources != null) {
-                    val actualAudio = sources?.audio ?: audioPreference
-                    Surface(
-                        onClick = {
-                            container.settings.setAudioPreference(
-                                if (audioPreference == AudioPreference.DUB) {
-                                    AudioPreference.SUB
-                                } else {
-                                    AudioPreference.DUB
-                                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(144.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Black.copy(alpha = 0.88f),
+                                    Color.Black.copy(alpha = 0.32f),
+                                    Color.Transparent
+                                )
                             )
-                        },
-                        shape = RoundedCornerShape(50),
-                        color = Color.Black.copy(alpha = 0.45f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f))
-                    ) {
-                        Text(
-                            text = actualAudio.label.uppercase(),
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                         )
-                    }
-                    Spacer(Modifier.width(8.dp))
                 }
-                val directPlayback = sources?.kind == PlaybackKind.HLS ||
-                    sources?.kind == PlaybackKind.PROGRESSIVE
-                if (sources != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Surface(
-                        onClick = { showSourceSheet = true },
+                        onClick = onBack,
                         shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.45f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f))
+                        color = Color.White.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f))
                     ) {
                         Icon(
-                            Icons.AutoMirrored.Filled.List,
-                            contentDescription = "Switch source",
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
                             tint = Color.White,
-                            modifier = Modifier.padding(9.dp)
+                            modifier = Modifier.padding(10.dp)
                         )
                     }
-                    Spacer(Modifier.width(8.dp))
-                }
-                if (directPlayback) {
-                    Surface(
-                        onClick = {
-                            speedIndex = (speedIndex + 1) % PLAYBACK_SPEEDS.size
-                        },
-                        shape = RoundedCornerShape(50),
-                        color = Color.Black.copy(alpha = 0.45f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f))
-                    ) {
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            text = speedLabel(PLAYBACK_SPEEDS[speedIndex]),
+                            text = anime?.displayTitle.orEmpty(),
                             color = Color.White,
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleMedium
                         )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                }
-                if (directPlayback && videoQualities.size > 1) {
-                    Surface(
-                        onClick = { showQualitySheet = true },
-                        shape = RoundedCornerShape(50),
-                        color = Color.Black.copy(alpha = 0.45f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f))
-                    ) {
                         Text(
-                            text = videoQualities.firstOrNull {
-                                it.id == selectedVideoQualityId
-                            }?.label ?: "Auto",
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            text = buildString {
+                                append("Episode $episode")
+                                val name = container.repo.sourceName(sources?.provider)
+                                if (name.isNotBlank()) append("  ·  $name")
+                            },
+                            color = Color.White.copy(alpha = 0.68f),
+                            style = MaterialTheme.typography.labelMedium
                         )
                     }
-                    Spacer(Modifier.width(8.dp))
-                }
-                if (subtitles.isNotEmpty() && directPlayback) {
-                    SubtitleButton(
-                        selected = selectedSubtitle,
-                        onClick = { showSubtitleSheet = true }
-                    )
+                    val actualAudio = sources?.audio ?: audioPreference
+                    if (sources != null) {
+                        Surface(
+                            onClick = {
+                                container.settings.setAudioPreference(
+                                    if (audioPreference == AudioPreference.DUB) {
+                                        AudioPreference.SUB
+                                    } else {
+                                        AudioPreference.DUB
+                                    }
+                                )
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = Color.White.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+                        ) {
+                            Text(
+                                text = actualAudio.label.uppercase(),
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Box {
+                            Surface(
+                                onClick = { showControlsMenu = true },
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+                            ) {
+                                Icon(
+                                    Icons.Default.MoreVert,
+                                    contentDescription = "Playback options",
+                                    tint = Color.White,
+                                    modifier = Modifier.padding(9.dp)
+                                )
+                            }
+                            val directPlayback = sources?.kind == PlaybackKind.HLS ||
+                                sources?.kind == PlaybackKind.PROGRESSIVE
+                            DropdownMenu(
+                                expanded = showControlsMenu,
+                                onDismissRequest = { showControlsMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Sources") },
+                                    onClick = {
+                                        showControlsMenu = false
+                                        showSourceSheet = true
+                                    }
+                                )
+                                if (directPlayback) {
+                                    DropdownMenuItem(
+                                        text = { Text("Playback speed · ${speedLabel(PLAYBACK_SPEEDS[speedIndex])}") },
+                                        onClick = {
+                                            showControlsMenu = false
+                                            showSpeedSheet = true
+                                        }
+                                    )
+                                }
+                                if (directPlayback && videoQualities.size > 1) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            val label = videoQualities.firstOrNull {
+                                                it.id == selectedVideoQualityId
+                                            }?.label ?: "Auto"
+                                            Text("Video quality · $label")
+                                        },
+                                        onClick = {
+                                            showControlsMenu = false
+                                            showQualitySheet = true
+                                        }
+                                    )
+                                }
+                                if (directPlayback && subtitles.isNotEmpty()) {
+                                    DropdownMenuItem(
+                                        text = { Text("Subtitles") },
+                                        onClick = {
+                                            showControlsMenu = false
+                                            showSubtitleSheet = true
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
-        }
         }
     }
 
@@ -483,6 +518,18 @@ fun PlayerScreen(
                 showQualitySheet = false
             },
             onDismiss = { showQualitySheet = false }
+        )
+    }
+
+    if (showSpeedSheet) {
+        PlaybackSpeedSheet(
+            speeds = PLAYBACK_SPEEDS.toList(),
+            selected = PLAYBACK_SPEEDS[speedIndex],
+            onSelect = { speed ->
+                speedIndex = PLAYBACK_SPEEDS.indexOf(speed).coerceAtLeast(0)
+                showSpeedSheet = false
+            },
+            onDismiss = { showSpeedSheet = false }
         )
     }
 
@@ -515,39 +562,6 @@ fun PlayerScreen(
             },
             onDismiss = { showSubtitleSheet = false }
         )
-    }
-}
-
-@kotlin.OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SubtitleButton(selected: Subtitle?, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(50),
-        color = Color.Black.copy(alpha = 0.45f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f))
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "CC",
-                color = Color.White,
-                style = MaterialTheme.typography.labelLarge
-            )
-            if (selected != null) {
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = selected.label.ifBlank { selected.language },
-                    color = Color.White.copy(alpha = 0.75f),
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 120.dp)
-                )
-            }
-        }
     }
 }
 
@@ -616,6 +630,8 @@ private fun VideoPlayer(
     playbackSpeed: Float,
     selectedVideoQualityId: String?,
     onVideoQualitiesChanged: (List<VideoQualityOption>) -> Unit,
+    relayUrl: String,
+    relayToken: String,
     resumePositionMs: Long,
     restartToken: Int,
     onControlsVisible: (Boolean) -> Unit,
@@ -707,7 +723,7 @@ private fun VideoPlayer(
         }
     }
 
-    LaunchedEffect(sources, restartToken) {
+        LaunchedEffect(sources, restartToken, relayUrl, relayToken) {
         renderedFrame = false
         failureReported = false
         val page = Uri.parse(sources.pageUrl)
@@ -716,16 +732,21 @@ private fun VideoPlayer(
         } else {
             "https://anizone.to"
         }
-        val headers = mapOf(
-            "Referer" to sources.pageUrl,
-            "Origin" to origin,
-            "User-Agent" to PLAYER_USER_AGENT
-        )
+        val headers = buildMap {
+            put("Referer", sources.pageUrl)
+            put("Origin", origin)
+            put("User-Agent", PLAYER_USER_AGENT)
+            if (relayUrl.isNotBlank() && relayToken.isNotBlank()) {
+                put("Authorization", "Bearer $relayToken")
+            }
+        }
         val dataSourceFactory = DefaultHttpDataSource.Factory()
             .setDefaultRequestProperties(headers)
 
         val subtitleConfigs = sources.subtitles.mapIndexed { index, subtitle ->
-            MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitle.url))
+            MediaItem.SubtitleConfiguration.Builder(
+                Uri.parse(relayMediaUrl(subtitle.url, sources.pageUrl, relayUrl))
+            )
                 .setId("sub-$index")
                 .setMimeType(subtitleMime(subtitle))
                 .setLanguage(subtitle.language)
@@ -735,7 +756,7 @@ private fun VideoPlayer(
         }
 
         val item = MediaItem.Builder()
-            .setUri(sources.url)
+            .setUri(relayMediaUrl(sources.url, sources.pageUrl, relayUrl))
             .setSubtitleConfigurations(subtitleConfigs)
             .build()
 
@@ -1116,6 +1137,40 @@ private fun QualityRow(label: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlaybackSpeedSheet(
+    speeds: List<Float>,
+    selected: Float,
+    onSelect: (Float) -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp)
+        ) {
+            Text(
+                text = "Playback speed",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+            )
+            speeds.forEach { speed ->
+                QualityRow(
+                    label = speedLabel(speed),
+                    selected = speed == selected,
+                    onClick = { onSelect(speed) }
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun SourceRow(status: SourceStatus, playing: Boolean, onClick: () -> Unit) {
     Row(
@@ -1146,9 +1201,12 @@ private fun SourceRow(status: SourceStatus, playing: Boolean, onClick: () -> Uni
             )
 
             ProbeState.FAILED -> Text(
-                text = "No stream",
+                text = status.message ?: "No stream",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error
+                color = MaterialTheme.colorScheme.error,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 190.dp)
             )
 
             ProbeState.READY -> {
@@ -1306,6 +1364,16 @@ private fun EmbedPlayer(
 
 private fun speedLabel(speed: Float): String =
     if (speed == speed.toInt().toFloat()) "${speed.toInt()}x" else "${speed}x"
+
+private fun relayMediaUrl(url: String, referer: String, relayUrl: String): String {
+    if (relayUrl.isBlank()) return url
+    val relay = runCatching { Uri.parse(relayUrl) }.getOrNull() ?: return url
+    return relay.buildUpon()
+        .appendQueryParameter("url", url)
+        .appendQueryParameter("referer", referer)
+        .build()
+        .toString()
+}
 
 private fun subtitleMime(subtitle: Subtitle): String {
     val format = subtitle.format?.lowercase()

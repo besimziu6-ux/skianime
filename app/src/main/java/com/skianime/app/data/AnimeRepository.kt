@@ -103,11 +103,14 @@ class AnimeRepository(
             val result = runCatching { spec.call(anime, episode) }
             val value = result.getOrNull()
             if (value != null) {
-                val audioMatches = value.audio == null || value.audio == audio
+                if (value.audio != null && value.audio != audio) {
+                    errors += "${spec.name}: returned ${value.audio.label} for ${audio.label}"
+                    continue
+                }
                 // A browser-only player page is not worth stopping for; keep looking
                 // for a provider that hands us a direct stream.
-                if (audioMatches && value.kind != PlaybackKind.EMBED) return value
-                if (audioMatches && embedFallback == null) {
+                if (value.kind != PlaybackKind.EMBED) return value
+                if (embedFallback == null) {
                     embedFallback = value
                 }
             } else {
@@ -140,21 +143,35 @@ class AnimeRepository(
             )
         val option = SourceOption(spec.id, spec.name, spec.note)
         val started = System.currentTimeMillis()
-        val value = withTimeoutOrNull(PROBE_TIMEOUT) {
-            runCatching { spec.call(anime, episode) }.getOrNull()
+        val result = withTimeoutOrNull(PROBE_TIMEOUT) {
+            runCatching { spec.call(anime, episode) }
         }
         val elapsed = System.currentTimeMillis() - started
-        return when {
-            value == null -> SourceStatus(option, ProbeState.FAILED, elapsed, "No stream")
-            value.audio != null && value.audio != audio -> SourceStatus(
+        if (result == null) {
+            return SourceStatus(option, ProbeState.FAILED, elapsed, "Timed out")
+        }
+        val failure = result.exceptionOrNull()
+        if (failure != null) {
+            return SourceStatus(
+                option,
+                ProbeState.FAILED,
+                elapsed,
+                failure.message ?: "Could not resolve stream"
+            )
+        }
+        val value = result.getOrThrow()
+        if (value.audio != null && value.audio != audio) {
+            return SourceStatus(
                 option,
                 ProbeState.FAILED,
                 elapsed,
                 "${value.audio.label} stream returned for ${audio.label}"
             )
-            value.kind == PlaybackKind.EMBED ->
-                SourceStatus(option, ProbeState.EMBED, elapsed, "Web player only")
-            else -> SourceStatus(option, ProbeState.READY, elapsed, null)
+        }
+        return if (value.kind == PlaybackKind.EMBED) {
+            SourceStatus(option, ProbeState.EMBED, elapsed, "Web player only")
+        } else {
+            SourceStatus(option, ProbeState.READY, elapsed, null)
         }
     }
 

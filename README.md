@@ -14,7 +14,7 @@ An Android app for finding anime, keeping a watchlist, and watching episodes.
 
 Browse the current season from AniList, search for a title, read the details, then play an episode. AniList and MyAnimeList accounts are optional and only needed for list tracking.
 
-Everything runs on the device. There is no backend and no bundled API keys. Tokens are pasted in Settings and stored in app preferences.
+Provider lookup and playback run on the device. No backend is required. An optional Cloudflare Pages relay can proxy HLS and MP4 requests when a stream fails direct playback. Tokens are entered in Settings and stored in app preferences.
 
 ## Features
 
@@ -27,6 +27,7 @@ Everything runs on the device. There is no backend and no bundled API keys. Toke
 - Episode list resolved on device from eight providers, with automatic fallback
 - Source picker in the player, showing each provider's name and how long it took to resolve
 - HLS and MP4 playback with ExoPlayer, including a subtitle picker
+- Optional Cloudflare Pages relay for media playlists, segments, and byte-range requests
 - Video quality selection when a stream provides multiple resolutions
 - Double-tap five-second seeking and right-side press-and-hold 2x playback
 - Sub and dub switching from the player or Settings
@@ -84,6 +85,8 @@ The audio preference is stored locally and can be changed from the player or Set
 If a stream returns a player error, reports no video track, or reports ready without drawing a frame, the app drops that provider and resolves the next one. A source that still has no picture after 60 seconds also counts as failed.
 
 Streams come from third-party sites. If their markup changes, episode resolution breaks until the provider is updated.
+
+The optional `cloudflare-proxy/` Pages Function adds CORS headers and relays allowlisted stream hosts. Deploy it as a Pages project, set `PROXY_TOKEN`, then enter the deployed `/api/proxy` URL and token in Settings. See [`cloudflare-proxy/README.md`](cloudflare-proxy/README.md).
 
 ## Notifications
 

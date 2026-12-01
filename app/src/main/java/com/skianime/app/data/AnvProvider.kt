@@ -34,9 +34,6 @@ class AnvProvider(private val client: OkHttpClient) {
         val picked = (0 until variants.length())
             .mapNotNull { variants.optJSONObject(it) }
             .firstOrNull { it.optString("id").equals(variant, ignoreCase = true) }
-            ?: (0 until variants.length())
-                .mapNotNull { variants.optJSONObject(it) }
-                .firstOrNull()
             ?: error("ANV has no ${audio.label} stream for episode $episode")
 
         val sources = picked.optJSONArray("sources") ?: error("ANV source missing")
