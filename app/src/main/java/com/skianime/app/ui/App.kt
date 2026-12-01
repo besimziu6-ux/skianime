@@ -125,11 +125,17 @@ fun SkianimeRoot(container: AppContainer, initialAnimeId: Int = 0) {
                     navArgument("ep") { type = NavType.IntType }
                 )
             ) { entry ->
+                val id = entry.arguments?.getInt("id") ?: 0
                 PlayerScreen(
                     container = container,
-                    animeId = entry.arguments?.getInt("id") ?: 0,
+                    animeId = id,
                     episode = entry.arguments?.getInt("ep") ?: 1,
-                    onBack = { navController.popBackStack() }
+                    onBack = { navController.popBackStack() },
+                    onNextEpisode = { next ->
+                        navController.navigate("player/$id/$next") {
+                            popUpTo("player/{id}/{ep}") { inclusive = true }
+                        }
+                    }
                 )
             }
         }

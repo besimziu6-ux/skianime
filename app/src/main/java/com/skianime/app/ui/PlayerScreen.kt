@@ -11,6 +11,7 @@ import android.webkit.WebViewClient
 import androidx.annotation.OptIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -61,6 +62,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
@@ -77,13 +79,24 @@ import com.skianime.app.data.EpisodeSources
 import com.skianime.app.data.PlaybackKind
 import com.skianime.app.data.Subtitle
 
+import kotlinx.coroutines.delay
+
+object PlayerPip {
+    @Volatile
+    var active = false
+}
+
+private val PLAYBACK_SPEEDS = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
 @OptIn(UnstableApi::class)
 @Composable
 fun PlayerScreen(
     container: AppContainer,
     animeId: Int,
     episode: Int,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onNextEpisode: (Int) -> Unit = {}
 ) {
     var anime by remember { mutableStateOf<Anime?>(null) }
     var sources by remember { mutableStateOf<EpisodeSources?>(null) }
@@ -92,15 +105,32 @@ fun PlayerScreen(
     var showSubtitleSheet by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var episodeNumbers by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var ended by remember { mutableStateOf(false) }
+    var restartToken by remember { mutableIntStateOf(0) }
+    var speedIndex by remember { mutableIntStateOf(2) }
 
     PlayerWindowEffects()
+
+    DisposableEffect(Unit) {
+        PlayerPip.active = true
+        onDispose { PlayerPip.active = false }
+    }
+
+    fun nextEpisodeNumber(): Int? =
+        episodeNumbers.filter { it > episode }.minOrNull()
+            ?: anime?.episodes?.takeIf { episode < it }?.let { episode + 1 }
 
     LaunchedEffect(animeId, episode) {
         loading = true
         error = null
+        ended = false
         runCatching {
             val media = container.repo.anime(animeId)
             anime = media
+            episodeNumbers = runCatching { container.repo.episodes(media) }
+                .getOrDefault(emptyList())
+                .map { it.number }
             container.repo.sources(media, episode)
         }.onSuccess {
             sources = it
@@ -141,16 +171,47 @@ fun PlayerScreen(
 
             sources != null -> {
                 val current = sources!!
-                if (current.kind == PlaybackKind.EMBED) {
-                    EmbedPlayer(current, Modifier.fillMaxSize())
-                } else {
+                if (current.kind == PlaybackKind.HLS) {
                     VideoPlayer(
                         sources = current,
                         selectedSubtitle = selectedSubtitle,
+                        playbackSpeed = PLAYBACK_SPEEDS[speedIndex],
+                        resumePositionMs = container.watch.resumePosition(animeId, episode),
+                        restartToken = restartToken,
+                        onProgress = { position ->
+                            anime?.let { container.watch.saveProgress(it, episode, position) }
+                        },
+                        onFinished = {
+                            ended = true
+                            anime?.let { media ->
+                                container.watch.setEpisodeWatched(animeId, episode, true)
+                                val next = nextEpisodeNumber()
+                                if (next != null) {
+                                    container.watch.saveProgress(media, next, 0)
+                                } else {
+                                    container.watch.clearProgress(animeId)
+                                }
+                            }
+                        },
                         modifier = Modifier.fillMaxSize()
                     )
+                } else {
+                    EmbedPlayer(current, Modifier.fillMaxSize())
                 }
             }
+        }
+
+        if (ended) {
+            EpisodeEndOverlay(
+                nextEpisode = nextEpisodeNumber(),
+                onReplay = {
+                    ended = false
+                    restartToken++
+                },
+                onNext = {
+                    nextEpisodeNumber()?.let(onNextEpisode)
+                }
+            )
         }
 
         Box(
@@ -202,6 +263,24 @@ fun PlayerScreen(
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
+                if (sources?.kind == PlaybackKind.HLS) {
+                    Surface(
+                        onClick = {
+                            speedIndex = (speedIndex + 1) % PLAYBACK_SPEEDS.size
+                        },
+                        shape = RoundedCornerShape(50),
+                        color = Color.Black.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f))
+                    ) {
+                        Text(
+                            text = speedLabel(PLAYBACK_SPEEDS[speedIndex]),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                }
                 if (subtitles.isNotEmpty() && sources?.kind == PlaybackKind.HLS) {
                     SubtitleButton(
                         selected = selectedSubtitle,
@@ -225,6 +304,7 @@ fun PlayerScreen(
     }
 }
 
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SubtitleButton(selected: Subtitle?, onClick: () -> Unit) {
     Surface(
@@ -283,11 +363,47 @@ private fun PlayerWindowEffects() {
     }
 }
 
+@Composable
+private fun EpisodeEndOverlay(
+    nextEpisode: Int?,
+    onReplay: () -> Unit,
+    onNext: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.72f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(
+                text = "Episode finished",
+                color = Color.White,
+                style = MaterialTheme.typography.titleLarge
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = onReplay) { Text("Replay") }
+                if (nextEpisode != null) {
+                    Button(onClick = onNext) { Text("Next episode") }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(UnstableApi::class)
 @Composable
 private fun VideoPlayer(
     sources: EpisodeSources,
     selectedSubtitle: Subtitle?,
+    playbackSpeed: Float,
+    resumePositionMs: Long,
+    restartToken: Int,
+    onProgress: (Long) -> Unit,
+    onFinished: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -299,15 +415,33 @@ private fun VideoPlayer(
             override fun onTracksChanged(tracks: Tracks) {
                 tracksVersion++
             }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) onFinished()
+            }
         }
         exoPlayer.addListener(listener)
         onDispose {
             exoPlayer.removeListener(listener)
+            if (exoPlayer.playbackState != Player.STATE_ENDED) {
+                onProgress(exoPlayer.currentPosition)
+            }
             exoPlayer.release()
         }
     }
 
-    LaunchedEffect(sources) {
+    LaunchedEffect(playbackSpeed) {
+        exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5000)
+            if (exoPlayer.isPlaying) onProgress(exoPlayer.currentPosition)
+        }
+    }
+
+    LaunchedEffect(sources, restartToken) {
         val page = Uri.parse(sources.pageUrl)
         val origin = if (page.scheme != null && page.authority != null) {
             "${page.scheme}://${page.authority}"
@@ -350,6 +484,9 @@ private fun VideoPlayer(
 
         exoPlayer.setMediaSource(mediaSource)
         exoPlayer.prepare()
+        if (restartToken == 0 && resumePositionMs > 0) {
+            exoPlayer.seekTo(resumePositionMs)
+        }
         exoPlayer.playWhenReady = true
     }
 
@@ -511,6 +648,9 @@ private fun EmbedPlayer(sources: EpisodeSources, modifier: Modifier = Modifier) 
 
     AndroidView(factory = { webView }, modifier = modifier)
 }
+
+private fun speedLabel(speed: Float): String =
+    if (speed == speed.toInt().toFloat()) "${speed.toInt()}x" else "${speed}x"
 
 private fun subtitleMime(subtitle: Subtitle): String {
     val format = subtitle.format?.lowercase()

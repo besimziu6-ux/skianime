@@ -96,7 +96,7 @@ fun SearchScreen(container: AppContainer, onOpen: (Int) -> Unit) {
                     error != null -> ErrorBox(error!!, onRetry = { search() })
                     !searched -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            "Search AniList for a title",
+                            "Search for a title",
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }

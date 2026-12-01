@@ -19,6 +19,7 @@ import com.skianime.app.data.EpisodeNotifier
 import com.skianime.app.data.MalApi
 import com.skianime.app.data.NewEpisodeWorker
 import com.skianime.app.data.SettingsStore
+import com.skianime.app.data.WatchStore
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -65,6 +66,7 @@ class SkianimeApp : Application() {
 
 class AppContainer(private val context: Context) {
     val settings = SettingsStore(context)
+    val watch = WatchStore(context)
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)

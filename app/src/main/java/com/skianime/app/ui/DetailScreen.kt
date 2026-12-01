@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -78,6 +79,13 @@ fun DetailScreen(
     var epError by remember { mutableStateOf<String?>(null) }
     var showTrack by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
+    var watched by remember(animeId) {
+        mutableStateOf(container.watch.watchedEpisodes(animeId))
+    }
+    val continueWatching by container.watch.continueWatching
+        .collectAsStateWithLifecycle()
+    val resumeEpisode = continueWatching
+        .firstOrNull { it.animeId == animeId }?.episode
 
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -147,8 +155,15 @@ fun DetailScreen(
                     episodes = episodes,
                     epLoading = epLoading,
                     epError = epError,
+                    watched = watched,
+                    resumeEpisode = resumeEpisode,
                     onPlay = { episode -> onPlay(current, episode) },
-                    onTrack = { showTrack = true }
+                    onTrack = { showTrack = true },
+                    onToggleWatched = { episode ->
+                        val nowWatched = episode !in watched
+                        container.watch.setEpisodeWatched(animeId, episode, nowWatched)
+                        watched = container.watch.watchedEpisodes(animeId)
+                    }
                 )
             }
         }
@@ -189,8 +204,11 @@ private fun DetailContent(
     episodes: List<Episode>,
     epLoading: Boolean,
     epError: String?,
+    watched: Set<Int>,
+    resumeEpisode: Int?,
     onPlay: (Int) -> Unit,
-    onTrack: () -> Unit
+    onTrack: () -> Unit,
+    onToggleWatched: (Int) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -203,17 +221,22 @@ private fun DetailContent(
         }
 
         item {
+            val startEpisode = resumeEpisode
+                ?.takeIf { ep -> episodes.any { it.number == ep } }
+                ?: episodes.firstOrNull()?.number
+                ?: 1
+            val resuming = resumeEpisode != null && resumeEpisode == startEpisode
             Row(
                 modifier = Modifier.padding(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
-                    onClick = { onPlay(episodes.firstOrNull()?.number ?: 1) },
+                    onClick = { onPlay(startEpisode) },
                     enabled = episodes.isNotEmpty()
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Play")
+                    Text(if (resuming) "Resume" else "Play")
                 }
                 OutlinedButton(onClick = onTrack) { Text("Add to list") }
             }
@@ -249,6 +272,7 @@ private fun DetailContent(
         }
 
         items(episodes, key = { it.number }) { episode ->
+            val isWatched = episode.number in watched
             Column(Modifier.clickable { onPlay(episode.number) }) {
                 Row(
                     modifier = Modifier
@@ -267,7 +291,9 @@ private fun DetailContent(
                             text = episode.title?.takeIf { it.isNotBlank() }
                                 ?: "Episode ${episode.number}",
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            color = if (isWatched) MaterialTheme.colorScheme.onSurfaceVariant
+                            else MaterialTheme.colorScheme.onSurface
                         )
                         val detail = buildString {
                             append("Episode ${episode.number}")
@@ -280,6 +306,14 @@ private fun DetailContent(
                             text = detail,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(onClick = { onToggleWatched(episode.number) }) {
+                        Icon(
+                            Icons.Default.Check,
+                            contentDescription = "Toggle watched",
+                            tint = if (isWatched) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                         )
                     }
                     if (anime.episodes != null) {

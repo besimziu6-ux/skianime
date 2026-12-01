@@ -48,8 +48,19 @@ class AniListApi(
         requestPage(TRENDING_QUERY, buildJsonObject { })
     }
 
-    suspend fun catalog(page: Int): List<Anime> = withContext(Dispatchers.IO) {
-        requestPage(CATALOG_QUERY, buildJsonObject { put("page", page) })
+    suspend fun catalog(
+        page: Int,
+        genre: String? = null,
+        sort: String = "POPULARITY_DESC"
+    ): List<Anime> = withContext(Dispatchers.IO) {
+        requestPage(
+            CATALOG_QUERY,
+            buildJsonObject {
+                put("page", page)
+                genre?.let { put("genre", it) }
+                put("sort", sort)
+            }
+        )
     }
 
     suspend fun schedule(start: Long, end: Long): List<AiringEntry> =
@@ -216,9 +227,9 @@ class AniListApi(
         """
 
         const val CATALOG_QUERY = """
-            query (${'$'}page: Int) {
+            query (${'$'}page: Int, ${'$'}genre: String, ${'$'}sort: MediaSort) {
               Page(page: ${'$'}page, perPage: 30) {
-                media(type: ANIME, sort: POPULARITY_DESC) {
+                media(type: ANIME, genre: ${'$'}genre, sort: ${'$'}sort) {
                   $MEDIA_FIELDS
                 }
               }

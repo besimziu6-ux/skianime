@@ -1,6 +1,9 @@
 package com.skianime.app.data
 
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 
 class AnimeRepository(
     private val anilist: AniListApi,
@@ -9,20 +12,41 @@ class AnimeRepository(
     private val anihq: AniHqProvider,
     private val settings: SettingsStore
 ) {
+    private val animeCache = ConcurrentHashMap<Int, Anime>()
+    private val episodeCache = ConcurrentHashMap<Int, List<Episode>>()
+    private val cacheMutex = Mutex()
     suspend fun seasonal(page: Int = 1): List<Anime> = anilist.seasonal(page)
 
     suspend fun trending(): List<Anime> = anilist.trending()
 
-    suspend fun catalog(page: Int): List<Anime> = anilist.catalog(page)
+    suspend fun catalog(
+        page: Int,
+        genre: String? = null,
+        sort: String = "POPULARITY_DESC"
+    ): List<Anime> = anilist.catalog(page, genre, sort)
 
     suspend fun schedule(start: Long, end: Long): List<AiringEntry> =
         anilist.schedule(start, end)
 
     suspend fun search(text: String): List<Anime> = anilist.search(text)
 
-    suspend fun anime(id: Int): Anime = anilist.media(id)
+    suspend fun anime(id: Int): Anime {
+        animeCache[id]?.let { return it }
+        return cacheMutex.withLock {
+            animeCache[id] ?: anilist.media(id).also { animeCache[id] = it }
+        }
+    }
 
     suspend fun episodes(anime: Anime): List<Episode> {
+        episodeCache[anime.id]?.let { return it }
+        return cacheMutex.withLock {
+            episodeCache[anime.id] ?: fetchEpisodes(anime).also {
+                if (it.isNotEmpty()) episodeCache[anime.id] = it
+            }
+        }
+    }
+
+    private suspend fun fetchEpisodes(anime: Anime): List<Episode> {
         val zone = runCatching { anizone.episodes(anime) }
         zone.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return it }
 

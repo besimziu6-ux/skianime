@@ -4,12 +4,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -20,6 +24,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PullToRefreshBox
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -40,9 +45,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.skianime.app.AppContainer
 import com.skianime.app.data.Anime
+import com.skianime.app.data.ContinueEntry
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -51,20 +58,25 @@ fun HomeScreen(container: AppContainer, onOpen: (Int) -> Unit) {
     var animeList by remember { mutableStateOf<List<Anime>>(emptyList()) }
     var trending by remember { mutableStateOf<List<Anime>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
+    val continueWatching by container.watch.continueWatching
+        .collectAsStateWithLifecycle()
 
     LaunchedEffect(attempt) {
-        loading = true
+        loading = animeList.isEmpty()
         error = null
         runCatching { container.repo.seasonal() }
             .onSuccess {
                 animeList = it
                 loading = false
+                refreshing = false
             }
             .onFailure {
                 error = it.message ?: "Could not load anime"
                 loading = false
+                refreshing = false
             }
     }
 
@@ -85,15 +97,28 @@ fun HomeScreen(container: AppContainer, onOpen: (Int) -> Unit) {
             )
         }
     ) { padding ->
-        Box(Modifier.padding(padding)) {
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = {
+                refreshing = true
+                attempt++
+            },
+            modifier = Modifier.padding(padding)
+        ) {
             when {
-                loading -> LoadingBox()
-                error != null -> ErrorBox(error!!, onRetry = { attempt++ })
+                loading && animeList.isEmpty() -> AnimeGridSkeleton()
+                error != null && animeList.isEmpty() -> ErrorBox(
+                    error!!,
+                    onRetry = { attempt++ }
+                )
                 else -> AnimeGrid(
                     animes = animeList,
                     onOpen = onOpen,
                     header = {
                         Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                            if (continueWatching.isNotEmpty()) {
+                                ContinueWatchingRow(continueWatching, onOpen)
+                            }
                             if (trending.isNotEmpty()) {
                                 SpotlightCarousel(trending, onOpen)
                             }
@@ -107,13 +132,77 @@ fun HomeScreen(container: AppContainer, onOpen: (Int) -> Unit) {
 }
 
 @Composable
+private fun ContinueWatchingRow(
+    entries: List<ContinueEntry>,
+    onOpen: (Int) -> Unit
+) {
+    Column {
+        SectionHeader("Continue watching", "Pick up where you left off")
+        LazyRow(
+            contentPadding = PaddingValues(top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(entries, key = { it.animeId }) { entry ->
+                ContinueCard(entry, onClick = { onOpen(entry.animeId) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContinueCard(entry: ContinueEntry, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.medium,
+        colors = androidx.compose.material3.CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        )
+    ) {
+        Column(Modifier.width(104.dp)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
+                AsyncImage(
+                    model = entry.cover,
+                    contentDescription = entry.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                )
+                Surface(
+                    color = Color.Black.copy(alpha = 0.65f),
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                ) {
+                    Text(
+                        text = "EP ${entry.episode}",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            Text(
+                text = entry.title,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+            )
+        }
+    }
+}
+
+@Composable
 private fun SpotlightCarousel(animes: List<Anime>, onOpen: (Int) -> Unit) {
     val pagerState = rememberPagerState(pageCount = { animes.size })
 
     LaunchedEffect(pagerState, animes.size) {
         if (animes.size < 2) return@LaunchedEffect
         while (true) {
-            delay(6000)
+            delay(3500)
+            if (pagerState.isScrollInProgress) continue
             val next = (pagerState.currentPage + 1) % animes.size
             pagerState.animateScrollToPage(next)
         }
