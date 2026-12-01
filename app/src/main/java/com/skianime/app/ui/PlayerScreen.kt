@@ -5,12 +5,16 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.net.Uri
+import android.view.View
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -72,11 +76,13 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.source.SingleSampleMediaSource
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skianime.app.AppContainer
@@ -116,6 +122,7 @@ fun PlayerScreen(
     var ended by remember { mutableStateOf(false) }
     var restartToken by remember { mutableIntStateOf(0) }
     var speedIndex by remember { mutableIntStateOf(2) }
+    var controlsVisible by remember { mutableStateOf(true) }
     val audioPreference by container.settings.audioPreference.collectAsStateWithLifecycle()
     var loadAttempt by remember(animeId, episode, audioPreference) { mutableIntStateOf(0) }
     var failedProviders by remember(animeId, episode, audioPreference) {
@@ -165,10 +172,18 @@ fun PlayerScreen(
             .background(Color.Black)
     ) {
         when {
-            loading -> CircularProgressIndicator(
+            loading -> Column(
                 modifier = Modifier.align(Alignment.Center),
-                color = MaterialTheme.colorScheme.primary
-            )
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = "Finding a stream…",
+                    color = Color.White.copy(alpha = 0.75f),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
 
             error != null -> Column(
                 modifier = Modifier
@@ -198,6 +213,7 @@ fun PlayerScreen(
                         playbackSpeed = PLAYBACK_SPEEDS[speedIndex],
                         resumePositionMs = container.watch.resumePosition(animeId, episode),
                         restartToken = restartToken,
+                        onControlsVisible = { controlsVisible = it },
                         onProgress = { position ->
                             anime?.let { container.watch.saveProgress(it, episode, position) }
                         },
@@ -259,6 +275,12 @@ fun PlayerScreen(
             )
         }
 
+        AnimatedVisibility(
+            visible = controlsVisible || sources?.kind == PlaybackKind.EMBED,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter)
+        ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -303,7 +325,10 @@ fun PlayerScreen(
                         style = MaterialTheme.typography.titleSmall
                     )
                     Text(
-                        text = "Episode $episode",
+                        text = buildString {
+                            append("Episode $episode")
+                            sources?.provider?.let { append(" · $it") }
+                        },
                         color = Color.White.copy(alpha = 0.7f),
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -360,6 +385,7 @@ fun PlayerScreen(
                     )
                 }
             }
+        }
         }
     }
 
@@ -474,13 +500,30 @@ private fun VideoPlayer(
     playbackSpeed: Float,
     resumePositionMs: Long,
     restartToken: Int,
+    onControlsVisible: (Boolean) -> Unit,
     onProgress: (Long) -> Unit,
     onFinished: () -> Unit,
     onError: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val exoPlayer = remember { ExoPlayer.Builder(context).build() }
+    val exoPlayer = remember {
+        // Wider buffers smooth out the bursty CDNs these providers use, and a
+        // noisy-unplug pause keeps audio from blaring from the speaker.
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                /* minBufferMs = */ 20_000,
+                /* maxBufferMs = */ 90_000,
+                /* bufferForPlaybackMs = */ 2_000,
+                /* bufferForPlaybackAfterRebufferMs = */ 4_000
+            )
+            .build()
+        ExoPlayer.Builder(context)
+            .setLoadControl(loadControl)
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+            .apply { setWakeMode(C.WAKE_MODE_NETWORK) }
+    }
     var tracksVersion by remember { mutableIntStateOf(0) }
     var renderedFrame by remember { mutableStateOf(false) }
     var failureReported by remember { mutableStateOf(false) }
@@ -488,6 +531,7 @@ private fun VideoPlayer(
     val currentOnFinished by rememberUpdatedState(onFinished)
     val currentOnProgress by rememberUpdatedState(onProgress)
     val currentSources by rememberUpdatedState(sources)
+    val currentOnControlsVisible by rememberUpdatedState(onControlsVisible)
 
     DisposableEffect(Unit) {
         val listener = object : Player.Listener {
@@ -625,6 +669,17 @@ private fun VideoPlayer(
                 useController = true
                 keepScreenOn = true
                 setShowSubtitleButton(false)
+                setShowNextButton(false)
+                setShowPreviousButton(false)
+                setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
+                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                controllerShowTimeoutMs = 4000
+                controllerHideOnTouch = true
+                setControllerVisibilityListener(
+                    PlayerView.ControllerVisibilityListener { visibility ->
+                        currentOnControlsVisible(visibility == View.VISIBLE)
+                    }
+                )
             }
         },
         modifier = modifier

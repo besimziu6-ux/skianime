@@ -97,21 +97,29 @@ class AnimeRepository(
 
         val errors = mutableListOf<String>()
         var fallback: EpisodeSources? = null
+        var embedFallback: EpisodeSources? = null
         for ((name, call) in attempts) {
             if (name in exclude) continue
             val result = runCatching { call() }
             val value = result.getOrNull()
             if (value != null) {
-                if (audio == AudioPreference.SUB || value.audio == audio || value.audio == null) {
-                    return value
+                val audioMatches =
+                    audio == AudioPreference.SUB || value.audio == audio || value.audio == null
+                // A browser-only player page is not worth stopping for; keep looking
+                // for a provider that hands us a direct stream.
+                if (audioMatches && value.kind != PlaybackKind.EMBED) return value
+                if (!audioMatches) {
+                    if (fallback == null) fallback = value
+                } else if (embedFallback == null) {
+                    embedFallback = value
                 }
-                if (fallback == null) fallback = value
             } else {
                 result.exceptionOrNull()?.message?.let { errors += "$name: $it" }
             }
         }
 
         fallback?.let { return it }
+        embedFallback?.let { return it }
         if (errors.isEmpty() && exclude.isNotEmpty()) {
             throw IOException("Every source failed for episode $episode")
         }

@@ -11,7 +11,10 @@ import java.io.IOException
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
-class AniHqProvider(private val client: OkHttpClient) {
+class AniHqProvider(
+    private val client: OkHttpClient,
+    private val resolver: EmbedResolver = EmbedResolver(client)
+) {
 
     @Volatile
     private var nonce: String? = null
@@ -43,14 +46,39 @@ class AniHqProvider(private val client: OkHttpClient) {
                 ?: embeds.firstOrNull()
                 ?: error("AniHQ has no player for episode $episode")
             val actualAudio = embed.audio ?: audio
-            val direct = embed.url.contains(".m3u8", ignoreCase = true)
+            if (embed.url.contains(".m3u8", ignoreCase = true)) {
+                return@withContext EpisodeSources(
+                    url = embed.url,
+                    pageUrl = watchUrl,
+                    qualities = listOf("auto"),
+                    subtitles = emptyList(),
+                    kind = PlaybackKind.HLS,
+                    audio = actualAudio,
+                    provider = "AniHQ"
+                )
+            }
+
+            // Player pages such as VOE only work inside a browser, so try to pull
+            // the direct manifest out of them before falling back to the WebView.
+            val resolved = runCatching { resolver.resolve(embed.url, watchUrl) }.getOrNull()
+            if (resolved != null) {
+                return@withContext EpisodeSources(
+                    url = resolved.url,
+                    pageUrl = resolved.pageUrl,
+                    qualities = listOf("auto"),
+                    subtitles = resolved.subtitles,
+                    kind = if (resolved.isHls) PlaybackKind.HLS else PlaybackKind.PROGRESSIVE,
+                    audio = actualAudio,
+                    provider = "AniHQ"
+                )
+            }
 
             EpisodeSources(
                 url = embed.url,
                 pageUrl = watchUrl,
                 qualities = listOf("auto"),
                 subtitles = emptyList(),
-                kind = if (direct) PlaybackKind.HLS else PlaybackKind.EMBED,
+                kind = PlaybackKind.EMBED,
                 audio = actualAudio,
                 provider = "AniHQ"
             )

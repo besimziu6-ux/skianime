@@ -11,7 +11,10 @@ import java.io.IOException
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
-class OneTwoThreeAnimeProvider(private val client: OkHttpClient) {
+class OneTwoThreeAnimeProvider(
+    private val client: OkHttpClient,
+    private val resolver: EmbedResolver = EmbedResolver(client)
+) {
 
     suspend fun sources(
         anime: Anime,
@@ -20,7 +23,20 @@ class OneTwoThreeAnimeProvider(private val client: OkHttpClient) {
     ): EpisodeSources = withContext(Dispatchers.IO) {
         val show = resolveShow(anime, episode, audio)
         val url = runCatching { streamUrl(show.target) }.getOrNull()
-            ?: return@withContext EpisodeSources(
+        if (url == null) {
+            val resolved = runCatching { resolver.resolve(show.target, "$SITE/") }.getOrNull()
+            if (resolved != null) {
+                return@withContext EpisodeSources(
+                    url = resolved.url,
+                    pageUrl = resolved.pageUrl,
+                    qualities = listOf("auto"),
+                    subtitles = resolved.subtitles,
+                    kind = if (resolved.isHls) PlaybackKind.HLS else PlaybackKind.PROGRESSIVE,
+                    audio = show.audio,
+                    provider = "123Anime"
+                )
+            }
+            return@withContext EpisodeSources(
                 url = show.target,
                 pageUrl = show.target,
                 qualities = listOf("auto"),
@@ -29,6 +45,7 @@ class OneTwoThreeAnimeProvider(private val client: OkHttpClient) {
                 audio = show.audio,
                 provider = "123Anime"
             )
+        }
 
         EpisodeSources(
             url = url,
