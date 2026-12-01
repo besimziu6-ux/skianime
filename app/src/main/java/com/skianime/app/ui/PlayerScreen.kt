@@ -526,7 +526,7 @@ fun PlayerScreen(
             speeds = PLAYBACK_SPEEDS.toList(),
             selected = PLAYBACK_SPEEDS[speedIndex],
             onSelect = { speed ->
-                speedIndex = PLAYBACK_SPEEDS.indexOf(speed).coerceAtLeast(0)
+                speedIndex = PLAYBACK_SPEEDS.indexOfFirst { it == speed }.coerceAtLeast(0)
                 showSpeedSheet = false
             },
             onDismiss = { showSpeedSheet = false }
