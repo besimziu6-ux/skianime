@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequest
 import androidx.work.OneTimeWorkRequestBuilder
@@ -38,15 +39,6 @@ object EpisodeDownloads {
         folderUri: String
     ): OneTimeWorkRequest {
         val id = java.util.UUID.randomUUID().toString()
-        val entry = EpisodeDownload(
-            id = id,
-            anime = anime,
-            episode = choice.episode,
-            audio = choice.audio,
-            quality = choice.quality,
-            folderUri = folderUri
-        )
-        (context.applicationContext as SkianimeApp).container.downloads.put(entry)
         val request = OneTimeWorkRequestBuilder<EpisodeDownloadWorker>()
             .setInputData(
                 workDataOf(
@@ -59,12 +51,21 @@ object EpisodeDownloads {
                     .build()
             )
             .build()
-        WorkManager.getInstance(context).enqueue(request)
+        val entry = EpisodeDownload(
+            id = id,
+            anime = anime,
+            episode = choice.episode,
+            audio = choice.audio,
+            quality = choice.quality,
+            folderUri = folderUri
+        )
+        (context.applicationContext as SkianimeApp).container.downloads.put(entry)
+        WorkManager.getInstance(context).enqueueUniqueWork(id, ExistingWorkPolicy.REPLACE, request)
         return request
     }
 
     fun cancel(context: Context, id: String) {
-        WorkManager.getInstance(context).cancelWorkById(java.util.UUID.fromString(id))
+        WorkManager.getInstance(context).cancelUniqueWork(id)
         (context.applicationContext as SkianimeApp).container.downloads.update(id) {
             it.copy(state = DownloadState.CANCELLED, message = "Cancelled")
         }
@@ -74,7 +75,7 @@ object EpisodeDownloads {
         val app = context.applicationContext as SkianimeApp
         val entry = app.container.downloads.get(id) ?: return
         if (entry.state == DownloadState.QUEUED || entry.state == DownloadState.RUNNING) {
-            WorkManager.getInstance(context).cancelWorkById(java.util.UUID.fromString(id))
+            WorkManager.getInstance(context).cancelUniqueWork(id)
         }
         entry.directoryUri?.let { uri ->
             DocumentFile.fromSingleUri(context, Uri.parse(uri))?.delete()
