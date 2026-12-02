@@ -17,6 +17,7 @@ import com.skianime.app.data.AnvProvider
 import com.skianime.app.data.KickAssAnimeProvider
 import com.skianime.app.data.AniLightProvider
 import com.skianime.app.data.AniListApi
+import com.skianime.app.data.AniSkipApi
 import com.skianime.app.data.AniZoneProvider
 import com.skianime.app.data.AnikotoProvider
 import com.skianime.app.data.AnimeRepository
