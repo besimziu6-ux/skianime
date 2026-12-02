@@ -98,7 +98,7 @@ class AnvProvider(private val client: OkHttpClient) {
             .post(body)
         sessionCookie()?.let { builder.header("Cookie", it) }
 
-        val response = client.newCall(builder.build()).execute().use { res ->
+        val response = client.newCall(builder.build()).executeSource().use { res ->
             if (!res.isSuccessful) throw IOException("ANV episode HTTP ${res.code}")
             res.body?.string().orEmpty()
         }
@@ -132,7 +132,7 @@ class AnvProvider(private val client: OkHttpClient) {
                         "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
                     )
                     .build()
-            ).execute().use { res ->
+            ).executeSource().use { res ->
                 res.headers.values("Set-Cookie")
                     .mapNotNull { SET_COOKIE.find(it)?.groupValues?.get(1) }
                     .firstOrNull()
@@ -153,7 +153,7 @@ class AnvProvider(private val client: OkHttpClient) {
                 .header("User-Agent", USER_AGENT)
                 .header("Referer", "$SITE/")
                 .build()
-        ).execute().use { res ->
+        ).executeSource().use { res ->
             if (!res.isSuccessful) return null
             res.body?.string().orEmpty()
         }

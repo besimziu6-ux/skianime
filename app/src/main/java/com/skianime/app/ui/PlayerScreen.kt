@@ -1,6 +1,7 @@
 package com.skianime.app.ui
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
@@ -87,6 +88,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
@@ -102,6 +104,7 @@ import com.skianime.app.data.AudioPreference
 import com.skianime.app.data.EpisodeSources
 import com.skianime.app.data.PlaybackKind
 import com.skianime.app.data.ProbeState
+import com.skianime.app.data.SkipInterval
 import com.skianime.app.data.SourceStatus
 import com.skianime.app.data.Subtitle
 
@@ -133,6 +136,7 @@ fun PlayerScreen(
     var showSubtitleSheet by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var skipIntervals by remember(animeId, episode) { mutableStateOf<List<SkipInterval>>(emptyList()) }
     var ended by remember { mutableStateOf(false) }
     var restartToken by remember { mutableIntStateOf(0) }
     var speedIndex by remember { mutableIntStateOf(2) }
@@ -148,6 +152,8 @@ fun PlayerScreen(
         mutableStateOf<List<SourceStatus>>(emptyList())
     }
     val audioPreference by container.settings.audioPreference.collectAsStateWithLifecycle()
+    val autoSkipOpenings by container.settings.autoSkipOpenings.collectAsStateWithLifecycle()
+    val autoSkipEndings by container.settings.autoSkipEndings.collectAsStateWithLifecycle()
     val relayUrl by container.settings.playbackRelayUrl.collectAsStateWithLifecycle()
     val relayToken by container.settings.playbackRelayToken.collectAsStateWithLifecycle()
     var relayBypassed by remember(animeId, episode, audioPreference) { mutableStateOf(false) }
@@ -176,6 +182,18 @@ fun PlayerScreen(
         } catch (failure: Exception) {
             error = failure.message ?: "Could not load anime"
             loading = false
+        }
+    }
+
+    LaunchedEffect(anime?.idMal, episode) {
+        skipIntervals = emptyList()
+        val malId = anime?.idMal ?: return@LaunchedEffect
+        try {
+            skipIntervals = container.aniSkip.episode(malId, episode)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            skipIntervals = emptyList()
         }
     }
 
@@ -299,6 +317,9 @@ fun PlayerScreen(
                         onVideoQualitiesChanged = { videoQualities = it },
                         relayUrl = if (relayBypassed) "" else relayUrl,
                         relayToken = if (relayBypassed) "" else relayToken,
+                        skipIntervals = skipIntervals,
+                        autoSkipOpenings = autoSkipOpenings,
+                        autoSkipEndings = autoSkipEndings,
                         resumePositionMs = container.watch.resumePosition(animeId, episode),
                         restartToken = restartToken,
                         onControlsVisible = { controlsVisible = it },
@@ -644,6 +665,9 @@ private fun VideoPlayer(
     onVideoQualitiesChanged: (List<VideoQualityOption>) -> Unit,
     relayUrl: String,
     relayToken: String,
+    skipIntervals: List<SkipInterval>,
+    autoSkipOpenings: Boolean,
+    autoSkipEndings: Boolean,
     resumePositionMs: Long,
     restartToken: Int,
     onControlsVisible: (Boolean) -> Unit,
@@ -654,30 +678,42 @@ private fun VideoPlayer(
 ) {
     val context = LocalContext.current
     val exoPlayer = remember {
-        // Keep buffered media bounded for devices with a 32-bit address space.
-        val targetBufferBytes = if (android.os.Process.is64Bit()) {
-            48 * 1024 * 1024
+        val isLowMemory = !android.os.Process.is64Bit() ||
+            (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).isLowRamDevice
+        val targetBufferBytes = if (isLowMemory) {
+            12 * 1024 * 1024
         } else {
-            24 * 1024 * 1024
+            48 * 1024 * 1024
         }
+        val renderers = DefaultRenderersFactory(context)
+            .setEnableDecoderFallback(true)
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 8_000,
-                /* maxBufferMs = */ 20_000,
-                /* bufferForPlaybackMs = */ 1_500,
-                /* bufferForPlaybackAfterRebufferMs = */ 3_000
+                /* minBufferMs = */ 5_000,
+                /* maxBufferMs = */ 12_000,
+                /* bufferForPlaybackMs = */ 1_000,
+                /* bufferForPlaybackAfterRebufferMs = */ 2_000
             )
             .setTargetBufferBytes(targetBufferBytes)
             .build()
-        ExoPlayer.Builder(context)
+        ExoPlayer.Builder(context, renderers)
             .setLoadControl(loadControl)
             .setHandleAudioBecomingNoisy(true)
             .build()
-            .apply { setWakeMode(C.WAKE_MODE_NETWORK) }
+            .apply {
+                setWakeMode(C.WAKE_MODE_NETWORK)
+                if (isLowMemory) {
+                    trackSelectionParameters = trackSelectionParameters.buildUpon()
+                        .setMaxVideoSize(1280, 720)
+                        .build()
+                }
+            }
     }
     var tracksVersion by remember { mutableIntStateOf(0) }
     var renderedFrame by remember { mutableStateOf(false) }
     var failureReported by remember { mutableStateOf(false) }
+    var activeSkip by remember(sources) { mutableStateOf<SkipInterval?>(null) }
+    var skippedSegments by remember(sources) { mutableStateOf(emptySet<String>()) }
     var holdFastForward by remember { mutableStateOf(false) }
     var seekDirection by remember { mutableIntStateOf(0) }
     var seekCueToken by remember { mutableIntStateOf(0) }
@@ -737,6 +773,32 @@ private fun VideoPlayer(
         while (true) {
             delay(5000)
             if (exoPlayer.isPlaying) onProgress(exoPlayer.currentPosition)
+        }
+    }
+
+    LaunchedEffect(sources, skipIntervals, autoSkipOpenings, autoSkipEndings, skippedSegments) {
+        while (true) {
+            delay(250)
+            if (!exoPlayer.isPlaying) {
+                activeSkip = null
+                continue
+            }
+            val currentSeconds = exoPlayer.currentPosition / 1000.0
+            val interval = skipIntervals.firstOrNull { candidate ->
+                currentSeconds >= candidate.startSeconds && currentSeconds < candidate.endSeconds
+            }
+            activeSkip = interval
+            if (interval == null) continue
+            val key = "${interval.type}:${interval.startSeconds}"
+            val enabled = when (interval.type) {
+                "op" -> autoSkipOpenings
+                "ed" -> autoSkipEndings
+                else -> false
+            }
+            if (enabled && key !in skippedSegments) {
+                skippedSegments = skippedSegments + key
+                exoPlayer.seekTo((interval.endSeconds * 1000).toLong())
+            }
         }
     }
 
@@ -800,8 +862,8 @@ private fun VideoPlayer(
         exoPlayer.playWhenReady = true
     }
 
-    LaunchedEffect(sources) {
-        repeat(12) { step ->
+    LaunchedEffect(sources, relayUrl, relayToken) {
+        repeat(6) { step ->
             delay(5000)
             if (renderedFrame || failureReported || exoPlayer.playerError != null ||
                 exoPlayer.playbackState == Player.STATE_ENDED
@@ -810,9 +872,10 @@ private fun VideoPlayer(
             }
             val readyWithoutPicture =
                 exoPlayer.playbackState == Player.STATE_READY && step >= 2
-            if (readyWithoutPicture || step >= 11) {
+            val relayStalled = relayUrl.isNotBlank() && relayToken.isNotBlank() && step >= 1
+            if (readyWithoutPicture || relayStalled || step >= 5) {
                 failureReported = true
-                currentOnError("Stream did not start")
+                currentOnError(if (relayStalled) "Relay stream did not start" else "Stream did not start")
             }
         }
     }
@@ -896,6 +959,24 @@ private fun VideoPlayer(
             },
             modifier = Modifier.fillMaxSize()
         )
+
+        activeSkip?.let { interval ->
+            val skipKey = "${interval.type}:${interval.startSeconds}"
+            if (skipKey !in skippedSegments) {
+                Button(
+                    onClick = {
+                        skippedSegments = skippedSegments + skipKey
+                        exoPlayer.seekTo((interval.endSeconds * 1000).toLong())
+                        activeSkip = null
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 24.dp, bottom = 76.dp)
+                ) {
+                    Text(if (interval.type == "op") "Skip opening" else "Skip ending")
+                }
+            }
+        }
 
         if (holdFastForward || seekDirection != 0) {
             Surface(

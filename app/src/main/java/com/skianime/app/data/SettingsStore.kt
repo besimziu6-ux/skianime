@@ -30,6 +30,8 @@ class SettingsStore(context: Context) {
         AudioPreference.entries.firstOrNull { it.name == prefs.getString(KEY_AUDIO, null) }
             ?: AudioPreference.SUB
     )
+    private val _autoSkipOpenings = MutableStateFlow(prefs.getBoolean(KEY_SKIP_OPENINGS, true))
+    private val _autoSkipEndings = MutableStateFlow(prefs.getBoolean(KEY_SKIP_ENDINGS, true))
     private val _playbackRelayUrl =
         MutableStateFlow(prefs.getString(KEY_RELAY_URL, DEFAULT_RELAY_URL).orEmpty())
     private val _playbackRelayToken =
@@ -44,6 +46,8 @@ class SettingsStore(context: Context) {
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
     val dynamicColor: StateFlow<Boolean> = _dynamicColor.asStateFlow()
     val audioPreference: StateFlow<AudioPreference> = _audioPreference.asStateFlow()
+    val autoSkipOpenings: StateFlow<Boolean> = _autoSkipOpenings.asStateFlow()
+    val autoSkipEndings: StateFlow<Boolean> = _autoSkipEndings.asStateFlow()
     val playbackRelayUrl: StateFlow<String> = _playbackRelayUrl.asStateFlow()
     val playbackRelayToken: StateFlow<String> = _playbackRelayToken.asStateFlow()
     val searchHistory: StateFlow<List<String>> = _searchHistory.asStateFlow()
@@ -86,6 +90,16 @@ class SettingsStore(context: Context) {
     fun setAudioPreference(value: AudioPreference) {
         prefs.edit().putString(KEY_AUDIO, value.name).apply()
         _audioPreference.value = value
+    }
+
+    fun setAutoSkipOpenings(value: Boolean) {
+        prefs.edit().putBoolean(KEY_SKIP_OPENINGS, value).apply()
+        _autoSkipOpenings.value = value
+    }
+
+    fun setAutoSkipEndings(value: Boolean) {
+        prefs.edit().putBoolean(KEY_SKIP_ENDINGS, value).apply()
+        _autoSkipEndings.value = value
     }
 
     fun setPlaybackRelay(url: String, token: String) {
@@ -133,6 +147,8 @@ class SettingsStore(context: Context) {
         const val KEY_THEME = "theme_mode"
         const val KEY_DYNAMIC_COLOR = "dynamic_color"
         const val KEY_AUDIO = "audio_preference"
+        const val KEY_SKIP_OPENINGS = "auto_skip_openings"
+        const val KEY_SKIP_ENDINGS = "auto_skip_endings"
         const val KEY_RELAY_URL = "playback_relay_url"
         const val KEY_RELAY_TOKEN = "playback_relay_token"
         const val DEFAULT_RELAY_URL = "https://skianime.pages.dev/api/proxy"

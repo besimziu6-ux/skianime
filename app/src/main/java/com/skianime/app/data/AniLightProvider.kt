@@ -227,7 +227,7 @@ class AniLightProvider(private val client: OkHttpClient) {
             .header("Referer", "$SITE/")
             .header("Accept", "*/*")
             .build()
-        client.newCall(request).execute().use { response ->
+        client.newCall(request).executeSource().use { response ->
             if (!response.isSuccessful) throw IOException("AniLight stream HTTP ${response.code}")
             return response.request.url.toString()
         }
@@ -247,7 +247,7 @@ class AniLightProvider(private val client: OkHttpClient) {
             .header("Accept", "application/json, text/plain, */*")
             .post(body)
             .build()
-        client.newCall(request).execute().use { response ->
+        client.newCall(request).executeSource().use { response ->
             if (!response.isSuccessful) throw IOException("AniLight session HTTP ${response.code}")
             val json = JSONObject(response.body?.string().orEmpty())
             val token = json.optString("sessionToken").trim()
@@ -270,7 +270,7 @@ class AniLightProvider(private val client: OkHttpClient) {
             .header("Accept", accept)
         if (session != null) builder.header("x-source-session", session)
         val request = builder.build()
-        client.newCall(request).execute().use { response ->
+        client.newCall(request).executeSource().use { response ->
             return LightResponse(response.code, response.body?.string().orEmpty())
         }
     }

@@ -106,7 +106,7 @@ class KickAssAnimeProvider(private val client: OkHttpClient) {
                 .header("Referer", "$SITE/")
                 .post(body)
                 .build()
-        ).execute().use { res ->
+        ).executeSource().use { res ->
             if (!res.isSuccessful) throw IOException("KickAssAnime search HTTP ${res.code}")
             res.body?.string().orEmpty()
         }
@@ -175,7 +175,7 @@ class KickAssAnimeProvider(private val client: OkHttpClient) {
                 .header("Accept", "application/json")
                 .header("Referer", "$SITE/")
                 .build()
-        ).execute().use { res ->
+        ).executeSource().use { res ->
             if (!res.isSuccessful) null else res.body?.string().orEmpty()
         } ?: return null
         JSONObject(body)

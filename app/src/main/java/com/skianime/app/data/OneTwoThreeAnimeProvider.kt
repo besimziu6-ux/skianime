@@ -166,7 +166,7 @@ class OneTwoThreeAnimeProvider(
                 .header("User-Agent", USER_AGENT)
                 .header("Accept", HTML_ACCEPT)
                 .build()
-        ).execute().use { response ->
+        ).executeSource().use { response ->
             if (!response.isSuccessful) throw IOException("123Anime embed HTTP ${response.code}")
             response.headers["Set-Cookie"]?.substringBefore(';')
         }
@@ -181,7 +181,7 @@ class OneTwoThreeAnimeProvider(
             .header("Referer", referer)
             .header("Accept", "*/*")
         cookie?.let { builder.header("Cookie", it) }
-        val response = client.newCall(builder.build()).execute().use { res ->
+        val response = client.newCall(builder.build()).executeSource().use { res ->
             if (!res.isSuccessful) return null
             res.body?.string().orEmpty()
         }
@@ -212,7 +212,7 @@ class OneTwoThreeAnimeProvider(
             .header("Referer", referer)
             .header("Accept", accept)
         if (xhr) builder.header("X-Requested-With", "XMLHttpRequest")
-        client.newCall(builder.build()).execute().use { response ->
+        client.newCall(builder.build()).executeSource().use { response ->
             return ThreeResponse(response.code, response.body?.string().orEmpty())
         }
     }

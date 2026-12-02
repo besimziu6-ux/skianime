@@ -90,7 +90,7 @@ class EmbedResolver(private val client: OkHttpClient) {
             .header("X-Requested-With", "XMLHttpRequest")
             .build()
         val body = runCatching {
-            client.newCall(request).execute().use { response ->
+            client.newCall(request).executeSource().use { response ->
                 if (response.isSuccessful) response.body?.string() else null
             }
         }.getOrNull() ?: return null
@@ -301,7 +301,7 @@ class EmbedResolver(private val client: OkHttpClient) {
             .header("Accept-Language", "en-US,en;q=0.9")
             .header("Referer", referer)
         if (origin != null) builder.header("Origin", origin)
-        client.newCall(builder.build()).execute().use { response ->
+        client.newCall(builder.build()).executeSource().use { response ->
             if (!response.isSuccessful) null else response.body?.string()
         }
     }.getOrNull()

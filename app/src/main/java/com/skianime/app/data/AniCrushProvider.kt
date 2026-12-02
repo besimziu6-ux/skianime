@@ -129,7 +129,7 @@ class AniCrushProvider(
             .header("Accept", "application/json, text/plain, */*")
             .header("Referer", "$SITE/")
             .build()
-        client.newCall(request).execute().use { response ->
+        client.newCall(request).executeSource().use { response ->
             return CrushResponse(response.code, response.body?.string().orEmpty())
         }
     }

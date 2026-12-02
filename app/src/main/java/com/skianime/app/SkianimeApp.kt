@@ -103,6 +103,7 @@ class AppContainer(private val context: Context) {
     )
 
     val notifier = EpisodeNotifier(context, settings, anilist)
+    val aniSkip = AniSkipApi(sourceClient)
     val updates = UpdateChecker(context, client)
     val repo = AnimeRepository(
         anilist = anilist,

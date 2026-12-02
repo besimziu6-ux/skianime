@@ -67,6 +67,8 @@ fun SettingsScreen(container: AppContainer) {
     val themeMode by container.settings.themeMode.collectAsStateWithLifecycle()
     val dynamicColor by container.settings.dynamicColor.collectAsStateWithLifecycle()
     val audioPreference by container.settings.audioPreference.collectAsStateWithLifecycle()
+    val autoSkipOpenings by container.settings.autoSkipOpenings.collectAsStateWithLifecycle()
+    val autoSkipEndings by container.settings.autoSkipEndings.collectAsStateWithLifecycle()
     val savedRelayUrl by container.settings.playbackRelayUrl.collectAsStateWithLifecycle()
     val savedRelayToken by container.settings.playbackRelayToken.collectAsStateWithLifecycle()
 
@@ -206,6 +208,18 @@ fun SettingsScreen(container: AppContainer) {
                     "Your preferred audio when available. You can also change it in the player.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                PreferenceSwitch(
+                    title = "Skip openings",
+                    description = "Use AniSkip timings to skip opening themes automatically.",
+                    checked = autoSkipOpenings,
+                    onCheckedChange = container.settings::setAutoSkipOpenings
+                )
+                PreferenceSwitch(
+                    title = "Skip endings",
+                    description = "Use AniSkip timings to skip ending credits automatically.",
+                    checked = autoSkipEndings,
+                    onCheckedChange = container.settings::setAutoSkipEndings
                 )
                 Text(
                     "The production relay is preconfigured. Clear both fields to use direct playback.",

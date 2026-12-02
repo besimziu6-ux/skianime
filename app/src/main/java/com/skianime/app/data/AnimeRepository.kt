@@ -1,15 +1,7 @@
 package com.skianime.app.data
 
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.supervisorScope
-import kotlinx.coroutines.selects.select
-import kotlinx.coroutines.withTimeout
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
@@ -28,6 +20,7 @@ class AnimeRepository(
 ) {
     private val animeCache = ConcurrentHashMap<Int, Anime>()
     private val episodeCache = ConcurrentHashMap<Int, List<Episode>>()
+    private val sourceCache = ConcurrentHashMap<SourceKey, CachedSource>()
     private val cacheMutex = Mutex()
     suspend fun seasonal(page: Int = 1): List<Anime> = anilist.seasonal(page)
 
@@ -104,83 +97,53 @@ class AnimeRepository(
             .filterNot { it.id in exclude }
             .sortedByDescending { it.id == preferred }
 
-        val errors = mutableListOf<String>()
         var embedFallback: EpisodeSources? = null
-        var directStream: EpisodeSources? = null
+        val defaultProvider = if (audio == AudioPreference.SUB) "123Anime" else "AniLight"
         val preferredSpec = attempts.firstOrNull { it.id == preferred }
-            ?: attempts.firstOrNull { audio == AudioPreference.SUB && it.id == "123Anime" }
+            ?: attempts.firstOrNull { it.id == defaultProvider }
         if (preferredSpec != null) {
-            val result = resolveSource(preferredSpec, anime, episode)
+            val result = sourceResult(SOURCE_ATTEMPT_TIMEOUT) {
+                resolveSource(preferredSpec, anime, episode, audio).getOrThrow()
+            }
             val value = result.getOrNull()
-            when {
-                value == null -> result.exceptionOrNull()?.message?.let {
-                    errors += "${preferredSpec.name}: $it"
-                }
-                value.audio != null && value.audio != audio ->
-                    errors += "${preferredSpec.name}: returned ${value.audio.label} for ${audio.label}"
-                value.kind != PlaybackKind.EMBED -> return value
-                else -> embedFallback = value
+            if (value != null && (value.audio == null || value.audio == audio)) {
+                if (value.kind != PlaybackKind.EMBED) return value
+                embedFallback = value
             }
         }
 
-        val remaining = attempts.filterNot { it.id == preferredSpec?.id }
-        supervisorScope {
-            val pending = remaining.map { spec ->
-                spec to async { resolveSource(spec, anime, episode) }
-            }.toMutableList()
-
-            try {
-                while (pending.isNotEmpty() && directStream == null) {
-                    val (spec, result) = select {
-                        pending.forEach { (candidate, task) ->
-                            task.onAwait { candidate to it }
-                        }
+        return try {
+            firstSource(
+                attempts.filterNot { it.id == preferredSpec?.id }.map { spec ->
+                    SourceAttempt(spec.name) {
+                        resolveSource(spec, anime, episode, audio).getOrThrow()
                     }
-                    pending.removeAll { it.first == spec }
-
-                    val value = result.getOrNull()
-                    if (value == null) {
-                        result.exceptionOrNull()?.message?.let { errors += "${spec.name}: $it" }
-                        continue
-                    }
-                    if (value.audio != null && value.audio != audio) {
-                        errors += "${spec.name}: returned ${value.audio.label} for ${audio.label}"
-                        continue
-                    }
-                    if (value.kind != PlaybackKind.EMBED) {
-                        directStream = value
-                        break
-                    }
-                    if (embedFallback == null) embedFallback = value
-                }
-            } finally {
-                pending.forEach { it.second.cancel() }
-            }
+                },
+                audio
+            )
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            embedFallback ?: throw failure
         }
-
-        directStream?.let { return it }
-        embedFallback?.let { return it }
-        if (errors.isEmpty() && exclude.isNotEmpty()) {
-            throw IOException("Every source failed for episode $episode")
-        }
-        throw IOException(
-            errors.joinToString(" · ").ifBlank { "Could not resolve episode $episode" }
-        )
     }
 
     private suspend fun resolveSource(
         spec: ProviderSpec,
         anime: Anime,
-        episode: Int
-    ): Result<EpisodeSources> = try {
-        Result.success(withTimeout(SOURCE_TIMEOUT) { spec.call(anime, episode) })
-    } catch (timeout: TimeoutCancellationException) {
-        currentCoroutineContext().ensureActive()
-        Result.failure(IOException("Timed out"))
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (failure: Exception) {
-        Result.failure(failure)
+        episode: Int,
+        audio: AudioPreference
+    ): Result<EpisodeSources> {
+        val key = SourceKey(anime.id, episode, audio, spec.id)
+        sourceCache[key]?.takeIf { System.nanoTime() - it.createdAt < SOURCE_CACHE_NS }?.let {
+            return Result.success(it.source)
+        }
+        return sourceResult { spec.call(anime, episode) }.onSuccess { source ->
+            if (source.kind != PlaybackKind.EMBED && (source.audio == null || source.audio == audio)) {
+                if (sourceCache.size >= 128) sourceCache.clear()
+                sourceCache[key] = CachedSource(source, System.nanoTime())
+            }
+        }
     }
 
     /** Resolves one source and times it, for the player's source picker. */
@@ -199,7 +162,7 @@ class AnimeRepository(
             )
         val option = SourceOption(spec.id, spec.name, spec.note)
         val started = System.currentTimeMillis()
-        val result = resolveSource(spec, anime, episode)
+        val result = resolveSource(spec, anime, episode, audio)
         val elapsed = System.currentTimeMillis() - started
         val failure = result.exceptionOrNull()
         if (failure != null) {
@@ -319,4 +282,7 @@ private val SOURCE_NAMES = mapOf(
     "123Anime" to "123Anime"
 )
 
-private const val SOURCE_TIMEOUT = 30_000L
+private data class SourceKey(val anime: Int, val episode: Int, val audio: AudioPreference, val provider: String)
+private data class CachedSource(val source: EpisodeSources, val createdAt: Long)
+private const val SOURCE_CACHE_NS = 120_000_000_000L
+private const val SOURCE_ATTEMPT_TIMEOUT = 12_000L

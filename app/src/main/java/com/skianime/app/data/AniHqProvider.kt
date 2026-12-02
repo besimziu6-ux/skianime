@@ -406,7 +406,7 @@ class AniHqProvider(
             .apply { if (xhr) header("X-Requested-With", "XMLHttpRequest") }
             .build()
 
-        client.newCall(request).execute().use { response ->
+        client.newCall(request).executeSource().use { response ->
             return HqResponse(
                 code = response.code,
                 body = response.body?.string().orEmpty(),
