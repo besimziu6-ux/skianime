@@ -36,6 +36,8 @@ class SettingsStore(context: Context) {
         MutableStateFlow(prefs.getString(KEY_RELAY_URL, DEFAULT_RELAY_URL).orEmpty())
     private val _playbackRelayToken =
         MutableStateFlow(prefs.getString(KEY_RELAY_TOKEN, DEFAULT_RELAY_TOKEN).orEmpty())
+    private val _downloadFolderUri =
+        MutableStateFlow(prefs.getString(KEY_DOWNLOAD_FOLDER, "").orEmpty())
     private val _searchHistory = MutableStateFlow(loadSearchHistory())
 
     val anilistToken: StateFlow<String> = _anilistToken.asStateFlow()
@@ -50,6 +52,7 @@ class SettingsStore(context: Context) {
     val autoSkipEndings: StateFlow<Boolean> = _autoSkipEndings.asStateFlow()
     val playbackRelayUrl: StateFlow<String> = _playbackRelayUrl.asStateFlow()
     val playbackRelayToken: StateFlow<String> = _playbackRelayToken.asStateFlow()
+    val downloadFolderUri: StateFlow<String> = _downloadFolderUri.asStateFlow()
     val searchHistory: StateFlow<List<String>> = _searchHistory.asStateFlow()
 
     fun setAnilistToken(value: String) {
@@ -111,6 +114,11 @@ class SettingsStore(context: Context) {
         _playbackRelayToken.value = token
     }
 
+    fun setDownloadFolderUri(value: String) {
+        prefs.edit().putString(KEY_DOWNLOAD_FOLDER, value).apply()
+        _downloadFolderUri.value = value
+    }
+
     fun addSearch(query: String) {
         val text = query.trim()
         if (text.isEmpty()) return
@@ -151,6 +159,7 @@ class SettingsStore(context: Context) {
         const val KEY_SKIP_ENDINGS = "auto_skip_endings"
         const val KEY_RELAY_URL = "playback_relay_url"
         const val KEY_RELAY_TOKEN = "playback_relay_token"
+        const val KEY_DOWNLOAD_FOLDER = "download_folder_uri"
         const val DEFAULT_RELAY_URL = "https://skianime.pages.dev/api/proxy"
         const val DEFAULT_RELAY_TOKEN = "a7214b572b12ccb1c66210424fef93cbacdb728995ed35696c809c4f9d6fd7ae"
         const val KEY_SEARCH_HISTORY = "search_history"

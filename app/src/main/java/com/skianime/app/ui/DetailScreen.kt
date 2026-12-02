@@ -1,6 +1,9 @@
 package com.skianime.app.ui
 
+import android.content.Intent
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -65,6 +69,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.skianime.app.AppContainer
 import com.skianime.app.data.Anime
+import com.skianime.app.data.AudioPreference
+import com.skianime.app.data.DownloadChoice
+import com.skianime.app.data.EpisodeDownloads
 import com.skianime.app.data.Episode
 import com.skianime.app.data.TrackService
 import com.skianime.app.data.TrackStatus
@@ -85,6 +92,10 @@ fun DetailScreen(
     var epLoading by remember { mutableStateOf(false) }
     var epError by remember { mutableStateOf<String?>(null) }
     var showTrack by remember { mutableStateOf(false) }
+    var downloadChoice by remember { mutableStateOf<DownloadChoice?>(null) }
+    var pendingDownload by remember { mutableStateOf<DownloadChoice?>(null) }
+    var downloadAudio by remember { mutableStateOf(AudioPreference.SUB) }
+    var downloadQuality by remember { mutableStateOf("auto") }
     var attempt by remember { mutableIntStateOf(0) }
     var watched by remember(animeId) {
         mutableStateOf(container.watch.watchedEpisodes(animeId))
@@ -96,8 +107,39 @@ fun DetailScreen(
 
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val audioPreference by container.settings.audioPreference.collectAsStateWithLifecycle()
     val anilistToken by container.settings.anilistToken.collectAsStateWithLifecycle()
     val malToken by container.settings.malToken.collectAsStateWithLifecycle()
+    val downloadFolderUri by container.settings.downloadFolderUri.collectAsStateWithLifecycle()
+
+    fun enqueueDownload(choice: DownloadChoice, folder: String) {
+        val current = anime ?: return
+        EpisodeDownloads.enqueue(context, current.id, current.displayTitle, choice, folder)
+        Toast.makeText(
+            context,
+            "Episode ${choice.episode} added to downloads",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    val folderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri == null) {
+            pendingDownload = null
+            return@rememberLauncherForActivityResult
+        }
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+        }
+        val folder = uri.toString()
+        container.settings.setDownloadFolderUri(folder)
+        pendingDownload?.let { enqueueDownload(it, folder) }
+        pendingDownload = null
+    }
 
     LaunchedEffect(animeId, attempt) {
         loading = true
@@ -170,6 +212,11 @@ fun DetailScreen(
                     watched = watched,
                     resumeEpisode = resumeEpisode,
                     onPlay = { episode -> onPlay(current, episode) },
+                    onDownload = { episode ->
+                        downloadAudio = audioPreference
+                        downloadQuality = "auto"
+                        downloadChoice = DownloadChoice(episode, audioPreference, "auto")
+                    },
                     onTrack = { showTrack = true },
                     onToggleWatched = { episode ->
                         val nowWatched = episode !in watched
@@ -208,6 +255,26 @@ fun DetailScreen(
             }
         )
     }
+
+    downloadChoice?.let { choice ->
+        DownloadDialog(
+            audio = downloadAudio,
+            quality = downloadQuality,
+            onAudioChange = { downloadAudio = it },
+            onQualityChange = { downloadQuality = it },
+            onDismiss = { downloadChoice = null },
+            onConfirm = {
+                val selected = choice.copy(audio = downloadAudio, quality = downloadQuality)
+                downloadChoice = null
+                if (downloadFolderUri.isBlank()) {
+                    pendingDownload = selected
+                    folderPicker.launch(null)
+                } else {
+                    enqueueDownload(selected, downloadFolderUri)
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -219,6 +286,7 @@ private fun DetailContent(
     watched: Set<Int>,
     resumeEpisode: Int?,
     onPlay: (Int) -> Unit,
+    onDownload: (Int) -> Unit,
     onTrack: () -> Unit,
     onToggleWatched: (Int) -> Unit
 ) {
@@ -362,6 +430,13 @@ private fun DetailContent(
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                             }
+                        )
+                    }
+                    IconButton(onClick = { onDownload(episode.number) }) {
+                        Icon(
+                            Icons.Default.Download,
+                            contentDescription = "Download episode",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     if (anime.episodes != null) {
@@ -616,5 +691,52 @@ private fun TrackDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }
+    )
+}
+
+@Composable
+private fun DownloadDialog(
+    audio: AudioPreference,
+    quality: String,
+    onAudioChange: (AudioPreference) -> Unit,
+    onQualityChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    val qualities = listOf("auto", "1080p", "720p", "480p")
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Download episode") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Audio", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AudioPreference.entries.forEach { option ->
+                        FilterChip(
+                            selected = audio == option,
+                            onClick = { onAudioChange(option) },
+                            label = { Text(option.label) }
+                        )
+                    }
+                }
+                Text("Quality", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    qualities.forEach { option ->
+                        FilterChip(
+                            selected = quality == option,
+                            onClick = { onQualityChange(option) },
+                            label = { Text(option.replaceFirstChar { it.uppercase() }) }
+                        )
+                    }
+                }
+                Text(
+                    "Downloads run in the background. The first download asks for a folder and remembers it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Download") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
