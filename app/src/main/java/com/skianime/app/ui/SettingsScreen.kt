@@ -463,7 +463,28 @@ fun SettingsScreen(container: AppContainer, onOfflinePlay: (String) -> Unit = {}
                                     Text("Cancel")
                                 }
                             }
-                            TextButton(onClick = { EpisodeDownloads.remove(context, download.id) }) {
+                            if (download.state == DownloadState.FAILED || download.state == DownloadState.CANCELLED) {
+                                TextButton(onClick = {
+                                    EpisodeDownloads.enqueue(
+                                        context,
+                                        download.anime,
+                                        com.skianime.app.data.DownloadChoice(download.episode, download.audio, download.quality),
+                                        downloadFolderUri.ifBlank { download.folderUri }
+                                    )
+                                }) { Text("Retry") }
+                            }
+                            TextButton(
+                                enabled = download.state != DownloadState.RUNNING && download.state != DownloadState.QUEUED,
+                                onClick = {
+                                    scope.launch {
+                                        try {
+                                            EpisodeDownloads.remove(context, download.id)
+                                        } catch (failure: java.io.IOException) {
+                                            android.widget.Toast.makeText(context, failure.message, android.widget.Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                }
+                            ) {
                                 Text("Remove")
                             }
                         }
