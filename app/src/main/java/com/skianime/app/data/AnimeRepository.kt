@@ -108,6 +108,7 @@ class AnimeRepository(
         var embedFallback: EpisodeSources? = null
         var directStream: EpisodeSources? = null
         val preferredSpec = attempts.firstOrNull { it.id == preferred }
+            ?: attempts.firstOrNull { audio == AudioPreference.SUB && it.id == "123Anime" }
         if (preferredSpec != null) {
             val result = resolveSource(preferredSpec, anime, episode)
             val value = result.getOrNull()
@@ -254,7 +255,7 @@ class AnimeRepository(
         return if (audio == AudioPreference.DUB) {
             listOf(light, three, hq, koto, crush, kaa, anv, zone)
         } else {
-            listOf(hq, zone, light, koto, crush, kaa, anv, three)
+            listOf(three, hq, zone, light, koto, crush, kaa, anv)
         }
     }
 

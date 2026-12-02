@@ -12,8 +12,7 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
 class OneTwoThreeAnimeProvider(
-    private val client: OkHttpClient,
-    private val resolver: EmbedResolver = EmbedResolver(client)
+    private val client: OkHttpClient
 ) {
 
     suspend fun sources(
@@ -24,18 +23,6 @@ class OneTwoThreeAnimeProvider(
         val show = resolveShow(anime, episode, audio)
         val url = runCatching { streamUrl(show.target) }.getOrNull()
         if (url == null) {
-            val resolved = runCatching { resolver.resolve(show.target, "$SITE/") }.getOrNull()
-            if (resolved != null) {
-                return@withContext EpisodeSources(
-                    url = resolved.url,
-                    pageUrl = resolved.pageUrl,
-                    qualities = listOf("auto"),
-                    subtitles = resolved.subtitles,
-                    kind = if (resolved.isHls) PlaybackKind.HLS else PlaybackKind.PROGRESSIVE,
-                    audio = show.audio,
-                    provider = "123Anime"
-                )
-            }
             return@withContext EpisodeSources(
                 url = show.target,
                 pageUrl = show.target,
@@ -70,12 +57,14 @@ class OneTwoThreeAnimeProvider(
         require(titles.isNotEmpty()) { "Missing anime title" }
 
         val candidates = linkedMapOf<String, AnimeCandidate>()
-        for (query in titles.take(4)) {
+        val wantsDub = audio == AudioPreference.DUB
+        for (query in titles.take(MAX_SEARCH_QUERIES)) {
             for (candidate in runCatching { search(query) }.getOrDefault(emptyList())) {
                 if (candidates.containsKey(candidate.slug)) continue
                 val score = bestTitleScore(titles, candidate.titles) + audioBonus(audio, candidate.isDub)
                 candidates[candidate.slug] = candidate.copy(score = score)
             }
+            if (candidates.values.any { it.isDub == wantsDub && it.score >= EXACT_AUDIO_MATCH }) break
         }
 
         val ranked = candidates.values
@@ -84,7 +73,7 @@ class OneTwoThreeAnimeProvider(
                 compareByDescending<AnimeCandidate> { if (it.isDub == (audio == AudioPreference.DUB)) 1 else 0 }
                     .thenByDescending { it.score }
             )
-            .take(6)
+            .take(MAX_CANDIDATES)
         if (ranked.isEmpty()) error("123Anime could not match ${anime.displayTitle}")
 
         for (candidate in ranked) {
@@ -142,9 +131,10 @@ class OneTwoThreeAnimeProvider(
     private fun episodeTarget(slug: String, episode: Int): String? {
         val variants = listOf(
             "$slug/1/$episode",
-            "$slug/1",
             "$slug/$episode"
-        ).distinct()
+        ).distinct().let { candidates ->
+            if (episode == 1) candidates + "$slug/1" else candidates
+        }.distinct()
         for (variant in variants) {
             val url = "$SITE/ajax/episode/info?epr=${encode(variant)}&ts=1&_=${System.currentTimeMillis()}"
             val response = execute(
@@ -162,31 +152,35 @@ class OneTwoThreeAnimeProvider(
     }
 
     private fun streamUrl(target: String): String? {
-        val page = client.newCall(
-            Request.Builder()
-                .url(target)
-                .header("User-Agent", USER_AGENT)
-                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-                .build()
-        ).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("123Anime embed HTTP ${response.code}")
-            EmbedPage(response.body?.string().orEmpty(), response.headers["Set-Cookie"])
-        }
-
         val uri = Uri.parse(target)
         val origin = "${uri.scheme}://${uri.host}"
         val token = target.substringAfterLast('/').substringBefore('?')
         if (token.isEmpty()) return null
 
         val url = "$origin/hs/getSources?id=${encode(token)}"
+        sourceFrom(url, target)?.let { return it }
+
+        val cookie = client.newCall(
+            Request.Builder()
+                .url(target)
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", HTML_ACCEPT)
+                .build()
+        ).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("123Anime embed HTTP ${response.code}")
+            response.headers["Set-Cookie"]?.substringBefore(';')
+        }
+
+        return cookie?.takeIf { it.isNotBlank() }?.let { sourceFrom(url, target, it) }
+    }
+
+    private fun sourceFrom(url: String, referer: String, cookie: String? = null): String? {
         val builder = Request.Builder()
             .url(url)
             .header("User-Agent", USER_AGENT)
-            .header("Referer", target)
+            .header("Referer", referer)
             .header("Accept", "*/*")
-        page.cookie?.substringBefore(';')?.takeIf { it.isNotBlank() }?.let {
-            builder.header("Cookie", it)
-        }
+        cookie?.let { builder.header("Cookie", it) }
         val response = client.newCall(builder.build()).execute().use { res ->
             if (!res.isSuccessful) return null
             res.body?.string().orEmpty()
@@ -236,6 +230,11 @@ class OneTwoThreeAnimeProvider(
 
     private companion object {
         const val SITE = "https://123animehub.cc"
+        const val MAX_SEARCH_QUERIES = 2
+        const val MAX_CANDIDATES = 2
+        const val EXACT_AUDIO_MATCH = 1.0
+        const val HTML_ACCEPT =
+            "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
         const val USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36"
@@ -253,5 +252,4 @@ private data class AnimeCandidate(
 )
 
 private data class AnimeShow(val target: String, val audio: AudioPreference)
-private data class EmbedPage(val html: String, val cookie: String?)
 private data class ThreeResponse(val code: Int, val body: String)

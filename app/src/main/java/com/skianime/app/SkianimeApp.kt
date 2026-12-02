@@ -94,7 +94,13 @@ class AppContainer(private val context: Context) {
     private val anicrush = AniCrushProvider(sourceClient)
     private val kickass = KickAssAnimeProvider(sourceClient)
     private val anv = AnvProvider(sourceClient)
-    private val oneTwoThree = OneTwoThreeAnimeProvider(sourceClient)
+    private val oneTwoThree = OneTwoThreeAnimeProvider(
+        sourceClient.newBuilder()
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(4, TimeUnit.SECONDS)
+            .callTimeout(5, TimeUnit.SECONDS)
+            .build()
+    )
 
     val notifier = EpisodeNotifier(context, settings, anilist)
     val updates = UpdateChecker(context, client)
