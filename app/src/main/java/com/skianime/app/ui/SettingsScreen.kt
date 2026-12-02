@@ -1,6 +1,8 @@
 package com.skianime.app.ui
 
 import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -92,6 +94,7 @@ fun SettingsScreen(container: AppContainer, onOfflinePlay: (String) -> Unit = {}
     var backupStatus by remember { mutableStateOf<String?>(null) }
     var relayStatus by remember { mutableStateOf<String?>(null) }
     var showTokenHelp by rememberSaveable { mutableStateOf(false) }
+    var crashReport by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
@@ -173,6 +176,7 @@ fun SettingsScreen(container: AppContainer, onOfflinePlay: (String) -> Unit = {}
 
     LaunchedEffect(Unit) {
         checkForUpdates(false)
+        crashReport = withContext(Dispatchers.IO) { container.diagnostics.readReport() }
     }
 
     Scaffold(
@@ -187,6 +191,19 @@ fun SettingsScreen(container: AppContainer, onOfflinePlay: (String) -> Unit = {}
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            crashReport?.let { report ->
+                SettingsSection("Last crash") {
+                    Text(report, style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = {
+                        context.getSystemService(ClipboardManager::class.java)
+                            .setPrimaryClip(ClipData.newPlainText("skianime crash report", report))
+                    }) { Text("Copy crash report") }
+                    TextButton(onClick = {
+                        runCatching { container.diagnostics.clearReport() }
+                        crashReport = null
+                    }) { Text("Dismiss report") }
+                }
+            }
             SettingsSection("Appearance") {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     ThemeMode.entries.forEachIndexed { index, mode ->

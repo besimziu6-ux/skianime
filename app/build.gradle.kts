@@ -15,8 +15,8 @@ android {
         applicationId = "com.skianime.app"
         minSdk = 25
         targetSdk = 36
-        versionCode = 21
-        versionName = "0.9.12"
+        versionCode = 22
+        versionName = "0.9.13"
 
         ndk {
             // Keep 32-bit devices installable alongside 64-bit ones.
@@ -89,4 +89,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    testImplementation("junit:junit:4.13.2")
 }

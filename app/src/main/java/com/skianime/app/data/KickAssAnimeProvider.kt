@@ -108,7 +108,7 @@ class KickAssAnimeProvider(private val client: OkHttpClient) {
                 .build()
         ).executeSource().use { res ->
             if (!res.isSuccessful) throw IOException("KickAssAnime search HTTP ${res.code}")
-            res.body?.string().orEmpty()
+            res.sourceText()
         }
 
         val json = runCatching { JSONObject(response) }.getOrNull() ?: return emptyList()
@@ -176,7 +176,7 @@ class KickAssAnimeProvider(private val client: OkHttpClient) {
                 .header("Referer", "$SITE/")
                 .build()
         ).executeSource().use { res ->
-            if (!res.isSuccessful) null else res.body?.string().orEmpty()
+            if (!res.isSuccessful) null else res.sourceText()
         } ?: return null
         JSONObject(body)
     }.getOrNull()

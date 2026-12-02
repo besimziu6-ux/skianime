@@ -74,7 +74,7 @@ class MegaPlayResolver(private val client: OkHttpClient) {
                 .build()
             decoded = client.newCall(request).executeSource().use { response ->
                 if (!response.isSuccessful) throw IOException("MegaPlay decrypt HTTP ${response.code}")
-                val json = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
+                val json = runCatching { JSONObject(response.sourceText()) }.getOrNull()
                 if (json?.optInt("status", 0) != 200) null else json.opt("result") as? JSONObject
             } ?: error("MegaPlay decrypt failed")
         }
@@ -155,7 +155,7 @@ class MegaPlayResolver(private val client: OkHttpClient) {
         if (origin != null) builder.header("Origin", origin)
         if (xhr) builder.header("X-Requested-With", "XMLHttpRequest")
         client.newCall(builder.build()).executeSource().use { response ->
-            return MegaResponse(response.code, response.body?.string().orEmpty())
+            return MegaResponse(response.code, response.sourceText())
         }
     }
 

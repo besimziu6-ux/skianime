@@ -195,7 +195,7 @@ class AniZoneProvider(private val client: OkHttpClient) {
             .build()
 
         client.newCall(request).executeSource().use { response ->
-            val body = response.body?.string().orEmpty()
+            val body = response.sourceText()
             if (!response.isSuccessful) {
                 throw IOException("AniZone HTTP ${response.code}")
             }

@@ -130,7 +130,7 @@ class AniCrushProvider(
             .header("Referer", "$SITE/")
             .build()
         client.newCall(request).executeSource().use { response ->
-            return CrushResponse(response.code, response.body?.string().orEmpty())
+            return CrushResponse(response.code, response.sourceText())
         }
     }
 

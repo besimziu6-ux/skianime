@@ -409,7 +409,7 @@ class AniHqProvider(
         client.newCall(request).executeSource().use { response ->
             return HqResponse(
                 code = response.code,
-                body = response.body?.string().orEmpty(),
+                body = response.sourceText(),
                 url = response.request.url.toString()
             )
         }

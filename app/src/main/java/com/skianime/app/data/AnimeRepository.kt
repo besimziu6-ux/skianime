@@ -92,18 +92,18 @@ class AnimeRepository(
         audio: AudioPreference = settings.audioPreference.value,
         exclude: Set<String> = emptySet(),
         preferred: String? = null,
-        quality: String? = null
+        quality: String? = null,
+        allowEmbed: Boolean = true,
+        timeoutMs: Long = SOURCE_ATTEMPT_TIMEOUT
     ): EpisodeSources {
         val attempts = specs(audio)
             .filterNot { it.id in exclude }
             .sortedByDescending { it.id == preferred }
 
         var embedFallback: EpisodeSources? = null
-        val defaultProvider = if (audio == AudioPreference.SUB) "123Anime" else "AniLight"
         val preferredSpec = attempts.firstOrNull { it.id == preferred }
-            ?: attempts.firstOrNull { it.id == defaultProvider }
         if (preferredSpec != null) {
-            val result = sourceResult(SOURCE_ATTEMPT_TIMEOUT) {
+            val result = sourceResult(timeoutMs) {
                 resolveForRequest(preferredSpec, anime, episode, audio, quality)
             }
             val value = result.getOrNull()
@@ -120,12 +120,14 @@ class AnimeRepository(
                         resolveForRequest(spec, anime, episode, audio, quality)
                     }
                 },
-                audio
+                audio,
+                timeoutMs = timeoutMs,
+                allowEmbed = allowEmbed
             )
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            embedFallback ?: throw failure
+            if (allowEmbed && embedFallback != null) embedFallback else throw failure
         }
     }
 

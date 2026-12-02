@@ -183,7 +183,7 @@ class OneTwoThreeAnimeProvider(
         cookie?.let { builder.header("Cookie", it) }
         val response = client.newCall(builder.build()).executeSource().use { res ->
             if (!res.isSuccessful) return null
-            res.body?.string().orEmpty()
+            res.sourceText()
         }
         val json = runCatching { JSONObject(response) }.getOrNull() ?: return null
         val raw = json.opt("sources") ?: return null
@@ -213,7 +213,7 @@ class OneTwoThreeAnimeProvider(
             .header("Accept", accept)
         if (xhr) builder.header("X-Requested-With", "XMLHttpRequest")
         client.newCall(builder.build()).executeSource().use { response ->
-            return ThreeResponse(response.code, response.body?.string().orEmpty())
+            return ThreeResponse(response.code, response.sourceText())
         }
     }
 

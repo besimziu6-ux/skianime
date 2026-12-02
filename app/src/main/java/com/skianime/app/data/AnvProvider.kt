@@ -100,7 +100,7 @@ class AnvProvider(private val client: OkHttpClient) {
 
         val response = client.newCall(builder.build()).executeSource().use { res ->
             if (!res.isSuccessful) throw IOException("ANV episode HTTP ${res.code}")
-            res.body?.string().orEmpty()
+            res.sourceText()
         }
         val json = runCatching { JSONObject(response) }.getOrNull()
             ?: throw IOException("ANV returned invalid JSON")
@@ -155,7 +155,7 @@ class AnvProvider(private val client: OkHttpClient) {
                 .build()
         ).executeSource().use { res ->
             if (!res.isSuccessful) return null
-            res.body?.string().orEmpty()
+            res.sourceText()
         }
         return RECENT.find(xml)?.groupValues?.get(1)
     }

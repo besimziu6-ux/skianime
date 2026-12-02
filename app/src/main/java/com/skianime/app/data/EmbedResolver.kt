@@ -91,7 +91,7 @@ class EmbedResolver(private val client: OkHttpClient) {
             .build()
         val body = runCatching {
             client.newCall(request).executeSource().use { response ->
-                if (response.isSuccessful) response.body?.string() else null
+                if (response.isSuccessful) response.sourceText() else null
             }
         }.getOrNull() ?: return null
         val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
@@ -157,9 +157,12 @@ class EmbedResolver(private val client: OkHttpClient) {
             .replace("!!", "")
             .replace("#&", "")
             .replace("_", "")
-        val shifted = Base64.decode(transformed, Base64.DEFAULT).map {
-            ((it.toInt() and 0xff) - 3).toChar()
-        }.joinToString("").reversed()
+        val decoded = Base64.decode(transformed, Base64.DEFAULT)
+        val shifted = buildString(decoded.size) {
+            for (index in decoded.lastIndex downTo 0) {
+                append(((decoded[index].toInt() and 0xff) - 3).toChar())
+            }
+        }
         return String(Base64.decode(shifted, Base64.DEFAULT), StandardCharsets.UTF_8)
     }
 
@@ -199,10 +202,16 @@ class EmbedResolver(private val client: OkHttpClient) {
 
     private fun decodeViews(html: String): List<String> {
         val views = mutableListOf(html)
-        views += jsUnescape(html)
+        if ('\\' in html) {
+            val unescaped = jsUnescape(html)
+            if (unescaped != html) views += unescaped
+        }
+        var decodedBytes = 0
         for (blob in BASE64.findAll(html)) {
             val raw = blob.value
             if (raw.length > 400_000) continue
+            if (views.size >= 8 || decodedBytes + raw.length > 512_000) break
+            decodedBytes += raw.length
             val decoded = runCatching {
                 Base64.decode(raw, Base64.DEFAULT).toString(StandardCharsets.UTF_8)
             }.getOrNull()
@@ -302,7 +311,7 @@ class EmbedResolver(private val client: OkHttpClient) {
             .header("Referer", referer)
         if (origin != null) builder.header("Origin", origin)
         client.newCall(builder.build()).executeSource().use { response ->
-            if (!response.isSuccessful) null else response.body?.string()
+            if (!response.isSuccessful) null else response.sourceText()
         }
     }.getOrNull()
 

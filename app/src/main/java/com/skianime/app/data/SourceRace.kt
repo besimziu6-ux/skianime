@@ -23,6 +23,8 @@ internal suspend fun sourceResult(
     Result.failure(IOException("Timed out"))
 } catch (cancelled: CancellationException) {
     throw cancelled
+} catch (overflow: StackOverflowError) {
+    Result.failure(IOException("Provider page could not be parsed", overflow))
 } catch (failure: Exception) {
     Result.failure(failure)
 }
@@ -31,7 +33,8 @@ internal suspend fun firstSource(
     attempts: List<SourceAttempt>,
     audio: AudioPreference,
     timeoutMs: Long = 12_000L,
-    concurrency: Int = 2
+    concurrency: Int = 2,
+    allowEmbed: Boolean = true
 ): EpisodeSources = supervisorScope {
     val queued = ArrayDeque(attempts)
     val pending = mutableListOf<Pair<SourceAttempt, Deferred<Result<EpisodeSources>>>>()
@@ -67,7 +70,8 @@ internal suspend fun firstSource(
             if (embed == null) embed = source
             fillSlots()
         }
-        embed ?: throw IOException(errors.joinToString(" · ").ifBlank { "Every source failed" })
+        if (allowEmbed && embed != null) return@supervisorScope embed
+        throw IOException(errors.joinToString(" · ").ifBlank { "No compatible video source found" })
     } finally {
         pending.forEach { it.second.cancel() }
     }

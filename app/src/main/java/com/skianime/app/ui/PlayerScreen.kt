@@ -100,6 +100,7 @@ import androidx.media3.ui.PlayerView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import com.skianime.app.AppContainer
+import com.skianime.app.isTelevision
 import com.skianime.app.data.Anime
 import com.skianime.app.data.AudioPreference
 import com.skianime.app.data.EpisodeSources
@@ -130,6 +131,8 @@ fun PlayerScreen(
     onBack: () -> Unit,
     onNextEpisode: (Int) -> Unit = {}
 ) {
+    val context = LocalContext.current
+    val isTv = remember(context) { context.isTelevision() }
     var anime by remember { mutableStateOf<Anime?>(null) }
     var sources by remember { mutableStateOf<EpisodeSources?>(null) }
     var subtitles by remember { mutableStateOf<List<Subtitle>>(emptyList()) }
@@ -204,13 +207,18 @@ fun PlayerScreen(
         error = null
         ended = false
         try {
+            container.diagnostics.record("Finding stream: anime $animeId, episode $episode, ${audioPreference.label}")
             val value = container.repo.sources(
                 anime = media,
                 episode = episode,
                 audio = audioPreference,
                 exclude = failedProviders,
-                preferred = preferredProvider
+                preferred = preferredProvider,
+                quality = if (isTv || !android.os.Process.is64Bit()) "720p" else null,
+                allowEmbed = !isTv,
+                timeoutMs = if (isTv) 7_000L else 12_000L
             )
+            container.diagnostics.record("Stream found: ${value.provider}, ${value.kind}")
             sources = value
             subtitles = value.subtitles
             selectedSubtitle = value.subtitles.firstOrNull { it.isDefault }
@@ -220,6 +228,7 @@ fun PlayerScreen(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
+            container.diagnostics.record("Source lookup failed: ${failure.javaClass.simpleName}")
             error = failure.message ?: "Could not load stream"
             loading = false
         }
@@ -690,7 +699,8 @@ private fun PlayerWindowEffects() {
     DisposableEffect(Unit) {
         val activity = context.findActivity()
         val previousOrientation = activity?.requestedOrientation
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        val rotate = !context.isTelevision()
+        if (rotate) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
 
         val controller = activity?.window?.let { window ->
             WindowCompat.getInsetsController(window, view).apply {
@@ -702,8 +712,10 @@ private fun PlayerWindowEffects() {
 
         onDispose {
             controller?.show(WindowInsetsCompat.Type.systemBars())
-            activity?.requestedOrientation =
-                previousOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            if (rotate) {
+                activity?.requestedOrientation =
+                    previousOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
         }
     }
 }
@@ -762,9 +774,11 @@ private fun VideoPlayer(
 ) {
     val context = LocalContext.current
     val exoPlayer = remember {
-        val isLowMemory = !android.os.Process.is64Bit() ||
-            (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).isLowRamDevice
-        val targetBufferBytes = if (isLowMemory) {
+        val isTelevision = context.isTelevision()
+        val activityManager = context.getSystemService(ActivityManager::class.java)
+        val isLowMemory = !android.os.Process.is64Bit() || activityManager?.isLowRamDevice == true
+        val constrainedPlayback = isTelevision || isLowMemory
+        val targetBufferBytes = if (constrainedPlayback) {
             12 * 1024 * 1024
         } else {
             48 * 1024 * 1024
@@ -786,7 +800,7 @@ private fun VideoPlayer(
             .build()
             .apply {
                 setWakeMode(C.WAKE_MODE_NETWORK)
-                if (isLowMemory) {
+                if (constrainedPlayback) {
                     trackSelectionParameters = trackSelectionParameters.buildUpon()
                         .setMaxVideoSize(1280, 720)
                         .build()

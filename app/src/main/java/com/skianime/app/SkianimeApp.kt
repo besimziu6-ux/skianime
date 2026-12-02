@@ -30,14 +30,18 @@ import com.skianime.app.data.SettingsStore
 import com.skianime.app.data.UpdateChecker
 import com.skianime.app.data.WatchStore
 import okhttp3.OkHttpClient
+import okhttp3.Call
+import okhttp3.EventListener
 import java.util.concurrent.TimeUnit
 
 class SkianimeApp : Application() {
+    val diagnostics by lazy { AppDiagnostics(this) }
     lateinit var container: AppContainer
         private set
 
     override fun onCreate() {
         super.onCreate()
+        diagnostics.install()
         container = AppContainer(this)
         createNotificationChannel()
         scheduleEpisodeChecks()
@@ -74,6 +78,7 @@ class SkianimeApp : Application() {
 }
 
 class AppContainer(private val context: Context) {
+    val diagnostics = (context.applicationContext as SkianimeApp).diagnostics
     val settings = SettingsStore(context)
     val watch = WatchStore(context)
     val downloads = DownloadStore(context)
@@ -83,6 +88,11 @@ class AppContainer(private val context: Context) {
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
     private val sourceClient = client.newBuilder()
+        .eventListener(object : EventListener() {
+            override fun callStart(call: Call) {
+                diagnostics.record("Source request: ${call.request().url.host}")
+            }
+        })
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .callTimeout(30, TimeUnit.SECONDS)

@@ -258,7 +258,7 @@ class AniLightProvider(private val client: OkHttpClient) {
             .build()
         client.newCall(request).executeSource().use { response ->
             if (!response.isSuccessful) throw IOException("AniLight session HTTP ${response.code}")
-            val json = JSONObject(response.body?.string().orEmpty())
+            val json = JSONObject(response.sourceText())
             val token = json.optString("sessionToken").trim()
             if (token.isEmpty()) throw IOException("AniLight session token missing")
             session = token
@@ -280,7 +280,7 @@ class AniLightProvider(private val client: OkHttpClient) {
         if (session != null) builder.header("x-source-session", session)
         val request = builder.build()
         client.newCall(request).executeSource().use { response ->
-            return LightResponse(response.code, response.body?.string().orEmpty())
+            return LightResponse(response.code, response.sourceText())
         }
     }
 

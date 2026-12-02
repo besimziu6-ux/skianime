@@ -1,6 +1,5 @@
 package com.skianime.app.ui
 
-import android.content.pm.PackageManager
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -46,6 +45,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.skianime.app.AppContainer
+import com.skianime.app.isTelevision
 import com.skianime.app.data.UpdateInfo
 
 @Composable
@@ -91,7 +91,7 @@ fun SkianimeRoot(container: AppContainer, initialAnimeId: Int = 0) {
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
     val isTv = remember(context) {
-        context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+        context.isTelevision()
     }
     // A rail keeps the navigation out of the way on tablets and televisions.
     val useRail = showBar && (isTv || configuration.screenWidthDp >= 600)

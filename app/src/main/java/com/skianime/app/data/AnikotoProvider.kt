@@ -260,7 +260,7 @@ class AnikotoProvider(
         if (xhr) builder.header("X-Requested-With", "XMLHttpRequest")
         val request = builder.build()
         client.newCall(request).executeSource().use { response ->
-            return KotoResponse(response.code, response.body?.string().orEmpty())
+            return KotoResponse(response.code, response.sourceText())
         }
     }
 
