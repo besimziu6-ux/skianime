@@ -75,9 +75,14 @@ class UpdateChecker(
         info: UpdateInfo,
         onProgress: (Int) -> Unit
     ): File = withContext(Dispatchers.IO) {
-        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
-        val target = File(dir, "skianime-${info.version}.apk")
+        val dir = updatesDirectory().apply { mkdirs() }
+        val cached = cachedFile(info)
+        if (cached != null) {
+            onProgress(100)
+            return@withContext cached
+        }
+        val output = File(dir, "skianime-${info.version}.apk.part")
+        output.delete()
 
         val request = Request.Builder()
             .url(info.apkUrl)
@@ -90,7 +95,7 @@ class UpdateChecker(
             val total = response.body?.contentLength()?.takeIf { it > 0 } ?: info.size
             val input = response.body?.byteStream() ?: throw IOException("Empty download")
             input.use { source ->
-                target.outputStream().use { sink ->
+                output.outputStream().use { sink ->
                     val buffer = ByteArray(64 * 1024)
                     var written = 0L
                     while (true) {
@@ -106,10 +111,31 @@ class UpdateChecker(
             }
         }
 
-        if (target.length() <= 0L) throw IOException("Downloaded update is empty")
+        if (output.length() <= 0L) throw IOException("Downloaded update is empty")
+        if (info.size > 0L && output.length() != info.size) {
+            output.delete()
+            throw IOException("Downloaded update is incomplete")
+        }
+        val target = File(dir, "skianime-${info.version}.apk")
+        if (!output.renameTo(target)) {
+            output.delete()
+            throw IOException("Could not save downloaded update")
+        }
         onProgress(100)
         target
     }
+
+    fun cachedFile(info: UpdateInfo): File? {
+        val file = File(updatesDirectory(), "skianime-${info.version}.apk")
+        if (!file.isFile || file.length() <= 0L) return null
+        if (info.size > 0L && file.length() != info.size) {
+            file.delete()
+            return null
+        }
+        return file
+    }
+
+    private fun updatesDirectory(): File = File(context.filesDir, "updates")
 
     fun install(file: File): InstallResult {
         if (!file.exists()) return InstallResult.FAILED

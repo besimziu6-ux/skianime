@@ -136,10 +136,12 @@ fun SettingsScreen(container: AppContainer) {
             runCatching { container.updates.check() }
                 .onSuccess { info ->
                     updateInfo = info
-                    updateStatus = if (info == null) {
-                        "You're on the latest version (${BuildConfig.VERSION_NAME})."
-                    } else {
-                        "Version ${info.version} is available."
+                    updateFile = info?.let(container.updates::cachedFile)
+                    updateProgress = if (updateFile != null) 100 else 0
+                    updateStatus = when {
+                        info == null -> "You're on the latest version (${BuildConfig.VERSION_NAME})."
+                        updateFile != null -> "Update downloaded. Tap Install to finish."
+                        else -> "Version ${info.version} is available."
                     }
                 }
                 .onFailure {
@@ -435,6 +437,7 @@ fun SettingsScreen(container: AppContainer) {
                                             updateFile = it
                                             updateStatus = "Downloaded. Tap Install to finish."
                                         }.onFailure {
+                                            updateFile = null
                                             updateStatus = "Download failed: ${it.message}"
                                         }
                                         updateDownloading = false

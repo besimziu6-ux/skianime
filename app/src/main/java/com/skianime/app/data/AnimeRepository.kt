@@ -123,41 +123,38 @@ class AnimeRepository(
         }
 
         val remaining = attempts.filterNot { it.id == preferredSpec?.id }
-        for (batch in remaining.chunked(SOURCE_CONCURRENCY)) {
-            supervisorScope {
-                val pending = batch.map { spec ->
-                    spec to async { resolveSource(spec, anime, episode) }
-                }.toMutableList()
+        supervisorScope {
+            val pending = remaining.map { spec ->
+                spec to async { resolveSource(spec, anime, episode) }
+            }.toMutableList()
 
-                try {
-                    while (pending.isNotEmpty() && directStream == null) {
-                        val (spec, result) = select {
-                            pending.forEach { (candidate, task) ->
-                                task.onAwait { candidate to it }
-                            }
+            try {
+                while (pending.isNotEmpty() && directStream == null) {
+                    val (spec, result) = select {
+                        pending.forEach { (candidate, task) ->
+                            task.onAwait { candidate to it }
                         }
-                        pending.removeAll { it.first == spec }
-
-                        val value = result.getOrNull()
-                        if (value == null) {
-                            result.exceptionOrNull()?.message?.let { errors += "${spec.name}: $it" }
-                            continue
-                        }
-                        if (value.audio != null && value.audio != audio) {
-                            errors += "${spec.name}: returned ${value.audio.label} for ${audio.label}"
-                            continue
-                        }
-                        if (value.kind != PlaybackKind.EMBED) {
-                            directStream = value
-                            break
-                        }
-                        if (embedFallback == null) embedFallback = value
                     }
-                } finally {
-                    pending.forEach { it.second.cancel() }
+                    pending.removeAll { it.first == spec }
+
+                    val value = result.getOrNull()
+                    if (value == null) {
+                        result.exceptionOrNull()?.message?.let { errors += "${spec.name}: $it" }
+                        continue
+                    }
+                    if (value.audio != null && value.audio != audio) {
+                        errors += "${spec.name}: returned ${value.audio.label} for ${audio.label}"
+                        continue
+                    }
+                    if (value.kind != PlaybackKind.EMBED) {
+                        directStream = value
+                        break
+                    }
+                    if (embedFallback == null) embedFallback = value
                 }
+            } finally {
+                pending.forEach { it.second.cancel() }
             }
-            if (directStream != null) break
         }
 
         directStream?.let { return it }
@@ -321,5 +318,4 @@ private val SOURCE_NAMES = mapOf(
     "123Anime" to "123Anime"
 )
 
-private const val SOURCE_TIMEOUT = 12_000L
-private const val SOURCE_CONCURRENCY = 4
+private const val SOURCE_TIMEOUT = 30_000L
