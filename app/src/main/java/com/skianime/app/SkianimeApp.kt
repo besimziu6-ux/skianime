@@ -22,6 +22,7 @@ import com.skianime.app.data.AniZoneProvider
 import com.skianime.app.data.AnikotoProvider
 import com.skianime.app.data.AnimeRepository
 import com.skianime.app.data.EpisodeNotifier
+import com.skianime.app.data.DownloadStore
 import com.skianime.app.data.MalApi
 import com.skianime.app.data.NewEpisodeWorker
 import com.skianime.app.data.OneTwoThreeAnimeProvider
@@ -75,6 +76,7 @@ class SkianimeApp : Application() {
 class AppContainer(private val context: Context) {
     val settings = SettingsStore(context)
     val watch = WatchStore(context)
+    val downloads = DownloadStore(context)
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)

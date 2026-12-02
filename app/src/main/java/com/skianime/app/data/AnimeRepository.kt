@@ -91,7 +91,8 @@ class AnimeRepository(
         episode: Int,
         audio: AudioPreference = settings.audioPreference.value,
         exclude: Set<String> = emptySet(),
-        preferred: String? = null
+        preferred: String? = null,
+        quality: String? = null
     ): EpisodeSources {
         val attempts = specs(audio)
             .filterNot { it.id in exclude }
@@ -103,7 +104,7 @@ class AnimeRepository(
             ?: attempts.firstOrNull { it.id == defaultProvider }
         if (preferredSpec != null) {
             val result = sourceResult(SOURCE_ATTEMPT_TIMEOUT) {
-                resolveSource(preferredSpec, anime, episode, audio).getOrThrow()
+                resolveForRequest(preferredSpec, anime, episode, audio, quality)
             }
             val value = result.getOrNull()
             if (value != null && (value.audio == null || value.audio == audio)) {
@@ -116,7 +117,7 @@ class AnimeRepository(
             firstSource(
                 attempts.filterNot { it.id == preferredSpec?.id }.map { spec ->
                     SourceAttempt(spec.name) {
-                        resolveSource(spec, anime, episode, audio).getOrThrow()
+                        resolveForRequest(spec, anime, episode, audio, quality)
                     }
                 },
                 audio
@@ -126,6 +127,19 @@ class AnimeRepository(
         } catch (failure: Exception) {
             embedFallback ?: throw failure
         }
+    }
+
+    private suspend fun resolveForRequest(
+        spec: ProviderSpec,
+        anime: Anime,
+        episode: Int,
+        audio: AudioPreference,
+        quality: String?
+    ): EpisodeSources {
+        if (spec.id == "AniLight" && quality != null && quality != "auto") {
+            return anilight.sources(anime, episode, audio, quality)
+        }
+        return resolveSource(spec, anime, episode, audio).getOrThrow()
     }
 
     private suspend fun resolveSource(

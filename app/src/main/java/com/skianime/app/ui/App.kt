@@ -189,7 +189,18 @@ fun SkianimeRoot(container: AppContainer, initialAnimeId: Int = 0) {
                 }
 
                 composable("settings") {
-                    SettingsScreen(container)
+                    SettingsScreen(container) { id -> navController.navigate("offline/$id") }
+                }
+
+                composable(
+                    route = "offline/{id}",
+                    arguments = listOf(navArgument("id") { type = NavType.StringType })
+                ) { entry ->
+                    OfflinePlayerScreen(
+                        container = container,
+                        downloadId = entry.arguments?.getString("id").orEmpty(),
+                        onBack = { navController.popBackStack() }
+                    )
                 }
 
                 composable(

@@ -1,0 +1,144 @@
+package com.skianime.app.data
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+
+enum class DownloadState { QUEUED, RUNNING, COMPLETE, FAILED, CANCELLED }
+
+data class EpisodeDownload(
+    val id: String,
+    val anime: Anime,
+    val episode: Int,
+    val audio: AudioPreference,
+    val quality: String,
+    val folderUri: String,
+    val provider: String? = null,
+    val state: DownloadState = DownloadState.QUEUED,
+    val progress: Int = 0,
+    val bytes: Long = 0,
+    val directoryUri: String? = null,
+    val source: EpisodeSources? = null,
+    val message: String? = null
+)
+
+class DownloadStore(context: Context) {
+    private val prefs = context.applicationContext
+        .getSharedPreferences("skianime_downloads", Context.MODE_PRIVATE)
+    private val _entries = MutableStateFlow(load())
+    val entries = _entries.asStateFlow()
+
+    fun get(id: String): EpisodeDownload? = _entries.value.firstOrNull { it.id == id }
+
+    @Synchronized
+    fun put(entry: EpisodeDownload) {
+        persist(listOf(entry) + _entries.value.filterNot { it.id == entry.id })
+    }
+
+    @Synchronized
+    fun update(id: String, change: (EpisodeDownload) -> EpisodeDownload) {
+        persist(_entries.value.map { if (it.id == id) change(it) else it })
+    }
+
+    @Synchronized
+    fun remove(id: String) {
+        persist(_entries.value.filterNot { it.id == id })
+    }
+
+    private fun persist(entries: List<EpisodeDownload>) {
+        val json = JSONArray()
+        entries.forEach { json.put(encode(it)) }
+        prefs.edit().putString("entries", json.toString()).apply()
+        _entries.value = entries
+    }
+
+    private fun load(): List<EpisodeDownload> {
+        val json = runCatching { JSONArray(prefs.getString("entries", "[]")) }
+            .getOrNull() ?: return emptyList()
+        return (0 until json.length()).mapNotNull { index ->
+            runCatching { decode(json.getJSONObject(index)) }.getOrNull()
+        }
+    }
+
+    private fun encode(entry: EpisodeDownload): JSONObject = JSONObject()
+        .put("id", entry.id)
+        .put("animeId", entry.anime.id)
+        .put("malId", entry.anime.idMal ?: 0)
+        .put("title", entry.anime.displayTitle)
+        .put("cover", entry.anime.cover.orEmpty())
+        .put("episodeCount", entry.anime.episodes ?: 0)
+        .put("episode", entry.episode)
+        .put("audio", entry.audio.name)
+        .put("quality", entry.quality)
+        .put("folder", entry.folderUri)
+        .put("provider", entry.provider.orEmpty())
+        .put("state", entry.state.name)
+        .put("progress", entry.progress)
+        .put("bytes", entry.bytes)
+        .put("directory", entry.directoryUri.orEmpty())
+        .put("message", entry.message.orEmpty())
+        .apply {
+            entry.source?.let { source ->
+                put("url", source.url)
+                put("kind", source.kind.name)
+                put("subtitles", JSONArray().apply {
+                    source.subtitles.forEach { subtitle ->
+                        put(JSONObject()
+                            .put("url", subtitle.url)
+                            .put("label", subtitle.label)
+                            .put("language", subtitle.language)
+                            .put("default", subtitle.isDefault)
+                            .put("format", subtitle.format.orEmpty()))
+                    }
+                })
+            }
+        }
+
+    private fun decode(json: JSONObject): EpisodeDownload {
+        val audio = AudioPreference.valueOf(json.getString("audio"))
+        val quality = json.getString("quality")
+        val url = json.optString("url").takeIf { it.isNotBlank() }
+        val subtitles = json.optJSONArray("subtitles") ?: JSONArray()
+        return EpisodeDownload(
+            id = json.getString("id"),
+            anime = Anime(
+                id = json.getInt("animeId"),
+                idMal = json.optInt("malId").takeIf { it > 0 },
+                titleRomaji = json.getString("title"),
+                cover = json.optString("cover").takeIf { it.isNotBlank() },
+                episodes = json.optInt("episodeCount").takeIf { it > 0 }
+            ),
+            episode = json.getInt("episode"),
+            audio = audio,
+            quality = quality,
+            folderUri = json.getString("folder"),
+            provider = json.optString("provider").takeIf { it.isNotBlank() },
+            state = DownloadState.valueOf(json.getString("state")),
+            progress = json.optInt("progress"),
+            bytes = json.optLong("bytes"),
+            directoryUri = json.optString("directory").takeIf { it.isNotBlank() },
+            message = json.optString("message").takeIf { it.isNotBlank() },
+            source = url?.let {
+                EpisodeSources(
+                    url = it,
+                    pageUrl = "",
+                    qualities = listOf(quality),
+                    subtitles = (0 until subtitles.length()).map { index ->
+                        val subtitle = subtitles.getJSONObject(index)
+                        Subtitle(
+                            url = subtitle.getString("url"),
+                            label = subtitle.getString("label"),
+                            language = subtitle.getString("language"),
+                            isDefault = subtitle.optBoolean("default"),
+                            format = subtitle.optString("format").takeIf { it.isNotBlank() }
+                        )
+                    },
+                    kind = PlaybackKind.valueOf(json.getString("kind")),
+                    audio = audio
+                )
+            }
+        )
+    }
+}

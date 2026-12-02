@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -114,7 +113,7 @@ fun DetailScreen(
 
     fun enqueueDownload(choice: DownloadChoice, folder: String) {
         val current = anime ?: return
-        EpisodeDownloads.enqueue(context, current.id, current.displayTitle, choice, folder)
+        EpisodeDownloads.enqueue(context, current, choice, folder)
         Toast.makeText(
             context,
             "Episode ${choice.episode} added to downloads",
@@ -433,11 +432,7 @@ private fun DetailContent(
                         )
                     }
                     IconButton(onClick = { onDownload(episode.number) }) {
-                        Icon(
-                            Icons.Default.Download,
-                            contentDescription = "Download episode",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Text("↓", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (anime.episodes != null) {
                         Text(

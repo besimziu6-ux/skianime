@@ -1,5 +1,6 @@
 package com.skianime.app.ui
 
+import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -47,6 +48,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skianime.app.AppContainer
 import com.skianime.app.BuildConfig
 import com.skianime.app.data.AudioPreference
+import com.skianime.app.data.DownloadState
+import com.skianime.app.data.EpisodeDownloads
 import com.skianime.app.data.InstallResult
 import com.skianime.app.data.ThemeMode
 import com.skianime.app.data.TrackService
@@ -58,7 +61,7 @@ import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(container: AppContainer) {
+fun SettingsScreen(container: AppContainer, onOfflinePlay: (String) -> Unit = {}) {
     val savedAniList by container.settings.anilistToken.collectAsStateWithLifecycle()
     val savedMal by container.settings.malToken.collectAsStateWithLifecycle()
     val anilistUser by container.settings.anilistUser.collectAsStateWithLifecycle()
@@ -71,6 +74,8 @@ fun SettingsScreen(container: AppContainer) {
     val autoSkipEndings by container.settings.autoSkipEndings.collectAsStateWithLifecycle()
     val savedRelayUrl by container.settings.playbackRelayUrl.collectAsStateWithLifecycle()
     val savedRelayToken by container.settings.playbackRelayToken.collectAsStateWithLifecycle()
+    val downloadFolderUri by container.settings.downloadFolderUri.collectAsStateWithLifecycle()
+    val downloads by container.downloads.entries.collectAsStateWithLifecycle()
 
     var anilistInput by remember(savedAniList) { mutableStateOf(savedAniList) }
     var malInput by remember(savedMal) { mutableStateOf(savedMal) }
@@ -128,6 +133,19 @@ fun SettingsScreen(container: AppContainer) {
                 backupStatus = "Import failed: ${it.message}"
             }
         }
+    }
+
+    val downloadFolderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+        }
+        container.settings.setDownloadFolderUri(uri.toString())
     }
 
     fun checkForUpdates(manual: Boolean) {
@@ -385,6 +403,74 @@ fun SettingsScreen(container: AppContainer) {
                 }
             }
 
+            SettingsSection("Downloads") {
+                Text(
+                    if (downloadFolderUri.isBlank()) {
+                        "Choose a folder when you download an episode. Downloads run through Android's background task manager."
+                    } else {
+                        "A download folder is saved on this device."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(
+                    onClick = { downloadFolderPicker.launch(null) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (downloadFolderUri.isBlank()) "Choose download folder" else "Change download folder")
+                }
+                if (downloadFolderUri.isNotBlank()) {
+                    TextButton(
+                        onClick = { container.settings.setDownloadFolderUri("") }
+                    ) { Text("Clear saved folder") }
+                }
+                downloads.forEach { download ->
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            "${download.anime.displayTitle} · episode ${download.episode} · ${download.audio.label}",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            when (download.state) {
+                                DownloadState.QUEUED -> "Queued"
+                                DownloadState.RUNNING -> "Downloading ${download.progress}% · ${formatBytes(download.bytes)}"
+                                DownloadState.COMPLETE -> "Downloaded · ${formatBytes(download.bytes)}"
+                                DownloadState.FAILED -> download.message ?: "Download failed"
+                                DownloadState.CANCELLED -> "Cancelled"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (download.state == DownloadState.RUNNING) {
+                            LinearProgressIndicator(
+                                progress = { download.progress / 100f },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (download.state == DownloadState.COMPLETE) {
+                                TextButton(onClick = { onOfflinePlay(download.id) }) {
+                                    Text("Play offline")
+                                }
+                            }
+                            if (download.state == DownloadState.RUNNING ||
+                                download.state == DownloadState.QUEUED
+                            ) {
+                                TextButton(onClick = { EpisodeDownloads.cancel(context, download.id) }) {
+                                    Text("Cancel")
+                                }
+                            }
+                            TextButton(onClick = { EpisodeDownloads.remove(context, download.id) }) {
+                                Text("Remove")
+                            }
+                        }
+                    }
+                }
+            }
+
             SettingsSection("Notifications") {
                 PreferenceSwitch(
                     title = "New episode alerts",
@@ -524,4 +610,11 @@ fun SettingsScreen(container: AppContainer) {
             }
         }
     }
+}
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes >= 1024L * 1024 * 1024 -> "%.1f GB".format(bytes / (1024.0 * 1024 * 1024))
+    bytes >= 1024L * 1024 -> "%.1f MB".format(bytes / (1024.0 * 1024))
+    bytes >= 1024 -> "%.0f KB".format(bytes / 1024.0)
+    else -> "$bytes B"
 }

@@ -87,6 +87,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -598,6 +599,89 @@ fun PlayerScreen(
     }
 }
 
+@OptIn(UnstableApi::class)
+@Composable
+fun OfflinePlayerScreen(
+    container: AppContainer,
+    downloadId: String,
+    onBack: () -> Unit
+) {
+    val downloads by container.downloads.entries.collectAsStateWithLifecycle()
+    val autoSkipOpenings by container.settings.autoSkipOpenings.collectAsStateWithLifecycle()
+    val autoSkipEndings by container.settings.autoSkipEndings.collectAsStateWithLifecycle()
+    val entry = downloads.firstOrNull { it.id == downloadId }
+    var playbackError by remember(downloadId) { mutableStateOf<String?>(null) }
+    var controlsVisible by remember { mutableStateOf(true) }
+    PlayerWindowEffects()
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        val source = entry?.takeIf { it.state == com.skianime.app.data.DownloadState.COMPLETE }?.source
+        if (source == null) {
+            Column(
+                modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    playbackError ?: entry?.message ?: "This download is no longer available.",
+                    color = Color.White,
+                    textAlign = TextAlign.Center
+                )
+                Button(onClick = onBack, modifier = Modifier.padding(top = 16.dp)) { Text("Back") }
+            }
+        } else {
+            VideoPlayer(
+                sources = source,
+                selectedSubtitle = source.subtitles.firstOrNull { it.isDefault }
+                    ?: source.subtitles.firstOrNull(),
+                playbackSpeed = 1f,
+                selectedVideoQualityId = null,
+                onVideoQualitiesChanged = {},
+                relayUrl = "",
+                relayToken = "",
+                skipIntervals = emptyList(),
+                autoSkipOpenings = autoSkipOpenings,
+                autoSkipEndings = autoSkipEndings,
+                resumePositionMs = container.watch.resumePosition(entry.anime.id, entry.episode),
+                restartToken = 0,
+                onControlsVisible = { controlsVisible = it },
+                onProgress = { position ->
+                    container.watch.saveProgress(entry.anime, entry.episode, position)
+                },
+                onFinished = {
+                    container.watch.setEpisodeWatched(entry.anime.id, entry.episode, true)
+                },
+                onError = { playbackError = it },
+                modifier = Modifier.fillMaxSize()
+            )
+            if (controlsVisible) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(onClick = onBack) { Text("Back") }
+                    Text(
+                        "${entry.anime.displayTitle} · episode ${entry.episode} · offline",
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            playbackError?.let {
+                Text(
+                    it,
+                    color = Color.White,
+                    modifier = Modifier.align(Alignment.Center).padding(24.dp)
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun PlayerWindowEffects() {
     val view = LocalView.current
@@ -819,8 +903,9 @@ private fun VideoPlayer(
                 put("Authorization", "Bearer $relayToken")
             }
         }
-        val dataSourceFactory = DefaultHttpDataSource.Factory()
+        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
             .setDefaultRequestProperties(headers)
+        val dataSourceFactory = DefaultDataSource.Factory(context, httpDataSourceFactory)
 
         val subtitleConfigs = sources.subtitles.mapIndexed { index, subtitle ->
             MediaItem.SubtitleConfiguration.Builder(

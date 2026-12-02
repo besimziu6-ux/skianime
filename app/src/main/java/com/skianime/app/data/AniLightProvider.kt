@@ -31,7 +31,8 @@ class AniLightProvider(private val client: OkHttpClient) {
     suspend fun sources(
         anime: Anime,
         episode: Int,
-        audio: AudioPreference = AudioPreference.SUB
+        audio: AudioPreference = AudioPreference.SUB,
+        quality: String? = null
     ): EpisodeSources = withContext(Dispatchers.IO) {
         val show = resolveShow(anime)
         val other = if (audio == AudioPreference.DUB) AudioPreference.SUB else AudioPreference.DUB
@@ -42,7 +43,15 @@ class AniLightProvider(private val client: OkHttpClient) {
                 ?.takeIf { it.sources.isNotEmpty() }
             ?: error("AniLight has no stream for ${anime.displayTitle} episode $episode")
 
-        val sorted = payload.sources.sortedByDescending { qualityWeight(it.quality) }
+        val targetQuality = quality?.takeIf { it != "auto" }?.let(::qualityWeight)
+        val sorted = if (targetQuality == null) {
+            payload.sources.sortedByDescending { qualityWeight(it.quality) }
+        } else {
+            payload.sources.sortedWith(
+                compareBy<LightSource> { kotlin.math.abs(qualityWeight(it.quality) - targetQuality) }
+                    .thenByDescending { qualityWeight(it.quality) }
+            )
+        }
         var lastError: Throwable? = null
         for (source in sorted) {
             val token = source.url
