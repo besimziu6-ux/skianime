@@ -257,7 +257,7 @@ fun SettingsScreen(container: AppContainer, onOfflinePlay: (String) -> Unit = {}
                     onCheckedChange = container.settings::setAutoSkipEndings
                 )
                 Text(
-                    "The production relay is preconfigured. Clear both fields to use direct playback.",
+                    "Playback relay is optional. Leave both fields empty to connect directly to providers.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -265,7 +265,7 @@ fun SettingsScreen(container: AppContainer, onOfflinePlay: (String) -> Unit = {}
                     value = relayUrlInput,
                     onValueChange = { relayUrlInput = it },
                     label = { Text("Relay URL") },
-                    placeholder = { Text("https://your-project.pages.dev/api/proxy") },
+                    placeholder = { Text("https://your-server.example/api/proxy") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -292,7 +292,7 @@ fun SettingsScreen(container: AppContainer, onOfflinePlay: (String) -> Unit = {}
                                 return@Button
                             }
                             if (token.isBlank()) {
-                                relayStatus = "Enter the relay token set in your Pages project."
+                                relayStatus = "Enter the token configured on your relay server."
                                 return@Button
                             }
                         } else if (token.isNotEmpty()) {

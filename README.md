@@ -14,7 +14,7 @@ An Android app for finding anime, keeping a watchlist, and watching episodes.
 
 Browse the current season from AniList, search for a title, read the details, then play an episode. AniList and MyAnimeList accounts are optional and only needed for list tracking.
 
-Provider lookup runs on the device. The app is preconfigured to use the production Cloudflare Pages relay for HLS and MP4 playback. Its shared relay token is included in the public client, so it is not private. Clear the relay URL and token in Settings to use direct playback.
+Provider lookup runs on the device. The optional media relay is unset by default. Configure your own relay URL and token in Settings, or leave both fields empty for direct playback.
 
 ## Features
 
@@ -27,7 +27,7 @@ Provider lookup runs on the device. The app is preconfigured to use the producti
 - Episode list resolved on device from eight providers, with automatic fallback
 - Source picker in the player, showing each provider's name and how long it took to resolve
 - HLS and MP4 playback with ExoPlayer, including a subtitle picker
-- Optional Cloudflare Pages relay for media playlists, segments, and byte-range requests
+- Optional media relay for playlists, segments, and byte-range requests
 - Video quality selection when a stream provides multiple resolutions
 - Double-tap five-second seeking and right-side press-and-hold 2x playback
 - Sub and dub switching from the player or Settings

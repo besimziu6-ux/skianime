@@ -18,13 +18,13 @@ In Pages > Settings > Variables and Secrets, add `PROXY_TOKEN` as an encrypted s
 openssl rand -hex 32
 ```
 
-The Android app includes the shared token as a default so users do not need to enter it. The APK and public app source make this token recoverable; it does not identify or authorize individual users. Do not put it in a URL. If you rotate it, update the app default and publish a new APK.
+The relay token is not included in the Android app by default. Enter the same token in Settings on each client that uses this relay. Do not put the token in a URL.
 
 The relay only accepts known provider and media domains. If a provider starts using a new CDN, add its exact parent hostname to `EXTRA_ALLOWED_HOSTS` in the Pages environment, as a comma-separated list. Do not add broad unrelated domains.
 
 ## App setup
 
-After Pages deploys, set the same token in the Production environment. The app is preconfigured with the production relay URL and shared token. Clear both relay fields in Settings to use direct playback. The app sends HLS/MP4 playback through the relay while leaving catalogue/source resolution unchanged.
+After Pages deploys, set the token in the Production environment and enter the relay URL and token in the app's Settings. Leave both fields blank to use direct playback. The relay handles HLS/MP4 media requests; catalogue and source resolution remain on the device.
 
 ## Request shape
 
