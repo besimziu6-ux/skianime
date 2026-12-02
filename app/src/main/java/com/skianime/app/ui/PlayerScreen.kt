@@ -95,6 +95,7 @@ import androidx.media3.exoplayer.source.SingleSampleMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CancellationException
 import com.skianime.app.AppContainer
 import com.skianime.app.data.Anime
 import com.skianime.app.data.AudioPreference
@@ -150,6 +151,7 @@ fun PlayerScreen(
     val audioPreference by container.settings.audioPreference.collectAsStateWithLifecycle()
     val relayUrl by container.settings.playbackRelayUrl.collectAsStateWithLifecycle()
     val relayToken by container.settings.playbackRelayToken.collectAsStateWithLifecycle()
+    var relayBypassed by remember(animeId, episode, audioPreference) { mutableStateOf(false) }
     var loadAttempt by remember(animeId, episode, audioPreference) { mutableIntStateOf(0) }
     var failedProviders by remember(animeId, episode, audioPreference) {
         mutableStateOf(emptySet<String>())
@@ -166,34 +168,54 @@ fun PlayerScreen(
         episodeNumbers.filter { it > episode }.minOrNull()
             ?: anime?.episodes?.takeIf { episode < it }?.let { episode + 1 }
 
-    LaunchedEffect(animeId, episode, audioPreference, loadAttempt, preferredProvider) {
+    LaunchedEffect(animeId) {
+        anime = null
+        loading = true
+        error = null
+        try {
+            anime = container.repo.anime(animeId)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            error = failure.message ?: "Could not load anime"
+            loading = false
+        }
+    }
+
+    LaunchedEffect(anime) {
+        val media = anime ?: return@LaunchedEffect
+        try {
+            episodeNumbers = container.repo.episodes(media).map { it.number }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            episodeNumbers = emptyList()
+        }
+    }
+
+    LaunchedEffect(anime, episode, audioPreference, loadAttempt, preferredProvider) {
+        val media = anime ?: return@LaunchedEffect
         loading = true
         error = null
         ended = false
-        runCatching {
-            val media = container.repo.anime(animeId)
-            anime = media
-            episodeNumbers = runCatching { container.repo.episodes(media) }
-                .getOrDefault(emptyList())
-                .map { it.number }
-            container.repo.sources(
+        try {
+            val value = container.repo.sources(
                 anime = media,
                 episode = episode,
                 audio = audioPreference,
                 exclude = failedProviders,
                 preferred = preferredProvider
             )
-        }.onSuccess {
-            sources = it
-            subtitles = it.subtitles
-            selectedSubtitle = it.subtitles.firstOrNull { subtitle -> subtitle.isDefault }
-                ?: it.subtitles.firstOrNull { subtitle ->
-                    subtitle.language.startsWith("en", ignoreCase = true)
-                }
-                ?: it.subtitles.firstOrNull()
+            sources = value
+            subtitles = value.subtitles
+            selectedSubtitle = value.subtitles.firstOrNull { it.isDefault }
+                ?: value.subtitles.firstOrNull { it.language.startsWith("en", ignoreCase = true) }
+                ?: value.subtitles.firstOrNull()
             loading = false
-        }.onFailure {
-            error = it.message ?: "Could not load stream"
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            error = failure.message ?: "Could not load stream"
             loading = false
         }
     }
@@ -289,8 +311,8 @@ fun PlayerScreen(
                         playbackSpeed = PLAYBACK_SPEEDS[speedIndex],
                         selectedVideoQualityId = selectedVideoQualityId,
                         onVideoQualitiesChanged = { videoQualities = it },
-                        relayUrl = relayUrl,
-                        relayToken = relayToken,
+                        relayUrl = if (relayBypassed) "" else relayUrl,
+                        relayToken = if (relayBypassed) "" else relayToken,
                         resumePositionMs = container.watch.resumePosition(animeId, episode),
                         restartToken = restartToken,
                         onControlsVisible = { controlsVisible = it },
@@ -310,14 +332,18 @@ fun PlayerScreen(
                             }
                         },
                         onError = { message ->
-                            val provider = sources?.provider
-                            if (provider == null) {
-                                error = message
-                                loading = false
+                            if (relayUrl.isNotBlank() && relayToken.isNotBlank() && !relayBypassed) {
+                                relayBypassed = true
                             } else {
-                                failedProviders = failedProviders + provider
-                                loading = true
-                                loadAttempt++
+                                val provider = sources?.provider
+                                if (provider == null) {
+                                    error = message
+                                    loading = false
+                                } else {
+                                    failedProviders = failedProviders + provider
+                                    loading = true
+                                    loadAttempt++
+                                }
                             }
                         },
                         modifier = Modifier.fillMaxSize()
@@ -642,15 +668,15 @@ private fun VideoPlayer(
 ) {
     val context = LocalContext.current
     val exoPlayer = remember {
-        // Wider buffers smooth out the bursty CDNs these providers use, and a
-        // noisy-unplug pause keeps audio from blaring from the speaker.
+        // Keep buffered media bounded for devices with a 32-bit address space.
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 20_000,
-                /* maxBufferMs = */ 90_000,
-                /* bufferForPlaybackMs = */ 2_000,
-                /* bufferForPlaybackAfterRebufferMs = */ 4_000
+                /* minBufferMs = */ 8_000,
+                /* maxBufferMs = */ 24_000,
+                /* bufferForPlaybackMs = */ 1_500,
+                /* bufferForPlaybackAfterRebufferMs = */ 3_000
             )
+            .setTargetBufferBytes(48 * 1024 * 1024)
             .build()
         ExoPlayer.Builder(context)
             .setLoadControl(loadControl)

@@ -1,8 +1,15 @@
 package com.skianime.app.data
 
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withTimeout
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
@@ -99,22 +106,50 @@ class AnimeRepository(
 
         val errors = mutableListOf<String>()
         var embedFallback: EpisodeSources? = null
-        for (spec in attempts) {
-            val result = runCatching { spec.call(anime, episode) }
+        val preferredSpec = attempts.firstOrNull { it.id == preferred }
+        if (preferredSpec != null) {
+            val result = resolveSource(preferredSpec, anime, episode)
             val value = result.getOrNull()
-            if (value != null) {
-                if (value.audio != null && value.audio != audio) {
-                    errors += "${spec.name}: returned ${value.audio.label} for ${audio.label}"
-                    continue
+            when {
+                value == null -> result.exceptionOrNull()?.message?.let {
+                    errors += "${preferredSpec.name}: $it"
                 }
-                // A browser-only player page is not worth stopping for; keep looking
-                // for a provider that hands us a direct stream.
-                if (value.kind != PlaybackKind.EMBED) return value
-                if (embedFallback == null) {
-                    embedFallback = value
+                value.audio != null && value.audio != audio ->
+                    errors += "${preferredSpec.name}: returned ${value.audio.label} for ${audio.label}"
+                value.kind != PlaybackKind.EMBED -> return value
+                else -> embedFallback = value
+            }
+        }
+
+        val remaining = attempts.filterNot { it.id == preferredSpec?.id }
+        supervisorScope {
+            val pending = remaining.map { spec ->
+                spec to async { resolveSource(spec, anime, episode) }
+            }.toMutableList()
+
+            try {
+                while (pending.isNotEmpty()) {
+                    val (spec, result) = select {
+                        pending.forEach { (candidate, task) ->
+                            task.onAwait { candidate to it }
+                        }
+                    }
+                    pending.removeAll { it.first == spec }
+
+                    val value = result.getOrNull()
+                    if (value == null) {
+                        result.exceptionOrNull()?.message?.let { errors += "${spec.name}: $it" }
+                        continue
+                    }
+                    if (value.audio != null && value.audio != audio) {
+                        errors += "${spec.name}: returned ${value.audio.label} for ${audio.label}"
+                        continue
+                    }
+                    if (value.kind != PlaybackKind.EMBED) return@supervisorScope value
+                    if (embedFallback == null) embedFallback = value
                 }
-            } else {
-                result.exceptionOrNull()?.message?.let { errors += "${spec.name}: $it" }
+            } finally {
+                pending.forEach { it.second.cancel() }
             }
         }
 
@@ -125,6 +160,21 @@ class AnimeRepository(
         throw IOException(
             errors.joinToString(" · ").ifBlank { "Could not resolve episode $episode" }
         )
+    }
+
+    private suspend fun resolveSource(
+        spec: ProviderSpec,
+        anime: Anime,
+        episode: Int
+    ): Result<EpisodeSources> = try {
+        Result.success(withTimeout(SOURCE_TIMEOUT) { spec.call(anime, episode) })
+    } catch (timeout: TimeoutCancellationException) {
+        currentCoroutineContext().ensureActive()
+        Result.failure(IOException("Timed out"))
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        Result.failure(failure)
     }
 
     /** Resolves one source and times it, for the player's source picker. */
@@ -143,13 +193,8 @@ class AnimeRepository(
             )
         val option = SourceOption(spec.id, spec.name, spec.note)
         val started = System.currentTimeMillis()
-        val result = withTimeoutOrNull(PROBE_TIMEOUT) {
-            runCatching { spec.call(anime, episode) }
-        }
+        val result = resolveSource(spec, anime, episode)
         val elapsed = System.currentTimeMillis() - started
-        if (result == null) {
-            return SourceStatus(option, ProbeState.FAILED, elapsed, "Timed out")
-        }
         val failure = result.exceptionOrNull()
         if (failure != null) {
             return SourceStatus(
@@ -268,4 +313,4 @@ private val SOURCE_NAMES = mapOf(
     "123Anime" to "123Anime"
 )
 
-private const val PROBE_TIMEOUT = 20_000L
+private const val SOURCE_TIMEOUT = 20_000L

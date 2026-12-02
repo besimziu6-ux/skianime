@@ -244,6 +244,6 @@ class UpdateChecker(
 
     private companion object {
         const val LATEST_RELEASE =
-            "https://api.github.com/repos/besimziu6-ux/skianime/releases/latest"
+            "https://api.github.com/repos/iamsigmabooiiii67/skianime/releases/latest"
     }
 }

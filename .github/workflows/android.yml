@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-${{ github.ref }}
@@ -29,6 +29,13 @@ jobs:
           java-version: '17'
           cache: gradle
 
+      - name: Read release version
+        id: version
+        run: |
+          VERSION=$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)"/\1/p' app/build.gradle.kts | head -n 1)
+          test -n "$VERSION"
+          echo "name=$VERSION" >> "$GITHUB_OUTPUT"
+
       - name: Install SDK packages
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -47,6 +54,19 @@ jobs:
             echo "The release APK is debuggable."
             exit 1
           fi
+          if ! grep -q "native-code:.*armeabi-v7a" "$RUNNER_TEMP/apk-badging.txt"; then
+            echo "The universal APK is missing ARMv7 support."
+            exit 1
+          fi
+          if ! grep -q "uses-feature-not-required: name='android.hardware.touchscreen'" "$RUNNER_TEMP/apk-badging.txt"; then
+            echo "The APK requires touch input and may not install on Android TV."
+            exit 1
+          fi
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump xmltree --file AndroidManifest.xml "$APK" > "$RUNNER_TEMP/apk-manifest.txt"
+          if ! grep -q 'android.intent.category.LEANBACK_LAUNCHER' "$RUNNER_TEMP/apk-manifest.txt"; then
+            echo "The APK is missing its Android TV launcher entry."
+            exit 1
+          fi
           sha256sum "$APK"
 
       - name: Upload APK
@@ -55,3 +75,14 @@ jobs:
           name: skianime-universal-release
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+
+      - name: Publish GitHub release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.name }}
+          name: Skianime v${{ steps.version.outputs.name }} - Playback reliability
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: app/build/outputs/apk/release/app-release.apk
