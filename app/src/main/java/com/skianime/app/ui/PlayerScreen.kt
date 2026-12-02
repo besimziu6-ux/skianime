@@ -133,7 +133,6 @@ fun PlayerScreen(
     var showSubtitleSheet by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
-    var episodeNumbers by remember { mutableStateOf<List<Int>>(emptyList()) }
     var ended by remember { mutableStateOf(false) }
     var restartToken by remember { mutableIntStateOf(0) }
     var speedIndex by remember { mutableIntStateOf(2) }
@@ -164,9 +163,7 @@ fun PlayerScreen(
         onDispose { PlayerPip.active = false }
     }
 
-    fun nextEpisodeNumber(): Int? =
-        episodeNumbers.filter { it > episode }.minOrNull()
-            ?: anime?.episodes?.takeIf { episode < it }?.let { episode + 1 }
+    fun nextEpisodeNumber(): Int? = anime?.episodes?.takeIf { episode < it }?.let { episode + 1 }
 
     LaunchedEffect(animeId) {
         anime = null
@@ -179,17 +176,6 @@ fun PlayerScreen(
         } catch (failure: Exception) {
             error = failure.message ?: "Could not load anime"
             loading = false
-        }
-    }
-
-    LaunchedEffect(anime) {
-        val media = anime ?: return@LaunchedEffect
-        try {
-            episodeNumbers = container.repo.episodes(media).map { it.number }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            episodeNumbers = emptyList()
         }
     }
 
@@ -669,14 +655,19 @@ private fun VideoPlayer(
     val context = LocalContext.current
     val exoPlayer = remember {
         // Keep buffered media bounded for devices with a 32-bit address space.
+        val targetBufferBytes = if (android.os.Process.is64Bit()) {
+            48 * 1024 * 1024
+        } else {
+            24 * 1024 * 1024
+        }
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 /* minBufferMs = */ 8_000,
-                /* maxBufferMs = */ 24_000,
+                /* maxBufferMs = */ 20_000,
                 /* bufferForPlaybackMs = */ 1_500,
                 /* bufferForPlaybackAfterRebufferMs = */ 3_000
             )
-            .setTargetBufferBytes(48 * 1024 * 1024)
+            .setTargetBufferBytes(targetBufferBytes)
             .build()
         ExoPlayer.Builder(context)
             .setLoadControl(loadControl)
