@@ -1,17 +1,20 @@
 package com.skianime.app.data
 
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Response
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 private val sourceRequests = ThreadLocal<SourceRequests?>()
 
@@ -26,7 +29,15 @@ internal suspend fun <T> withSourceRequests(block: suspend () -> T): T = corouti
         }
     }
     try {
-        withContext(sourceRequests.asContextElement(requests)) { block() }
+        withContext(sourceRequests.asContextElement(requests)) {
+            try {
+                block()
+            } catch (failure: IOException) {
+                // Closing a cancelled HTTP socket can throw IOException before cancellation is delivered.
+                currentCoroutineContext().ensureActive()
+                throw failure
+            }
+        }
     } finally {
         cancellation.cancel()
         requests.cancel()

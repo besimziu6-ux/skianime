@@ -45,6 +45,16 @@ jobs:
       - name: Run source lookup regression tests
         run: ./gradlew :app:testReleaseUnitTest --no-daemon --stacktrace
 
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: source-lookup-test-reports
+          path: |
+            app/build/reports/tests/testReleaseUnitTest/
+            app/build/test-results/testReleaseUnitTest/
+          if-no-files-found: ignore
+
       - name: Build release APK
         run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
