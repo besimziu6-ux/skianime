@@ -16,6 +16,8 @@ class SettingsStore(context: Context) {
         context.applicationContext.getSharedPreferences("skianime_settings", Context.MODE_PRIVATE)
     private val savedRelayUrl = prefs.getString(KEY_RELAY_URL, "").orEmpty()
     private val retiredRelay = savedRelayUrl.trimEnd('/').equals(RETIRED_RELAY_URL, ignoreCase = true)
+    private val activeRelayUrl = savedRelayUrl.takeIf { it.isNotBlank() && !retiredRelay }
+        ?: DEFAULT_RELAY_URL
 
     private val _anilistToken = MutableStateFlow(prefs.getString(KEY_ANILIST, "").orEmpty())
     private val _malToken = MutableStateFlow(prefs.getString(KEY_MAL, "").orEmpty())
@@ -35,9 +37,12 @@ class SettingsStore(context: Context) {
     private val _autoSkipOpenings = MutableStateFlow(prefs.getBoolean(KEY_SKIP_OPENINGS, true))
     private val _autoSkipEndings = MutableStateFlow(prefs.getBoolean(KEY_SKIP_ENDINGS, true))
     private val _playbackRelayUrl =
-        MutableStateFlow(if (retiredRelay) "" else savedRelayUrl)
+        MutableStateFlow(activeRelayUrl)
     private val _playbackRelayToken =
-        MutableStateFlow(if (retiredRelay) "" else prefs.getString(KEY_RELAY_TOKEN, "").orEmpty())
+        MutableStateFlow(
+            if (retiredRelay || savedRelayUrl.isBlank()) ""
+            else prefs.getString(KEY_RELAY_TOKEN, "").orEmpty()
+        )
     private val _downloadFolderUri =
         MutableStateFlow(prefs.getString(KEY_DOWNLOAD_FOLDER, "").orEmpty())
     private val _searchHistory = MutableStateFlow(loadSearchHistory())
@@ -169,6 +174,7 @@ class SettingsStore(context: Context) {
         const val KEY_RELAY_TOKEN = "playback_relay_token"
         const val KEY_DOWNLOAD_FOLDER = "download_folder_uri"
         const val RETIRED_RELAY_URL = "https://skianime.pages.dev/api/proxy"
+        const val DEFAULT_RELAY_URL = "https://api.banime.top/api/proxy"
         const val KEY_SEARCH_HISTORY = "search_history"
         const val MAX_SEARCH_HISTORY = 12
     }

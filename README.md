@@ -14,7 +14,7 @@ An Android app for finding anime, keeping a watchlist, and watching episodes.
 
 Browse the current season from AniList, search for a title, read the details, then play an episode. AniList and MyAnimeList accounts are optional and only needed for list tracking.
 
-Provider lookup runs on the device. The optional media relay is unset by default. Configure your own relay URL and token in Settings, or leave both fields empty for direct playback.
+Provider lookup runs on the device. Media playback and downloads use the built-in relay, with direct fallback when the relay fails. No relay configuration is required.
 
 ## Features
 
@@ -27,7 +27,7 @@ Provider lookup runs on the device. The optional media relay is unset by default
 - Episode list resolved on device from eight providers, with automatic fallback
 - Source picker in the player, showing each provider's name and how long it took to resolve
 - HLS and MP4 playback with ExoPlayer, including a subtitle picker
-- Optional media relay for playlists, segments, and byte-range requests
+- Built-in media relay for playlists, segments, and byte-range requests, with direct fallback
 - Video quality selection when a stream provides multiple resolutions
 - Double-tap five-second seeking and right-side press-and-hold 2x playback
 - Sub and dub switching from the player or Settings
@@ -86,7 +86,7 @@ If a stream returns a player error, reports no video track, or reports ready wit
 
 Streams come from third-party sites. If their markup changes, episode resolution breaks until the provider is updated.
 
-The `cloudflare-proxy/` Pages Function adds CORS headers and relays allowlisted stream hosts. The app includes the production `/api/proxy` URL and shared relay token so playback needs no manual relay setup. See [`cloudflare-proxy/README.md`](cloudflare-proxy/README.md).
+The built-in media relay is `https://api.banime.top/api/proxy`. Requests to it send `User-Agent: ski-animeapp/1.1` and require no token. Relay controls are hidden from Settings. For a separate Cloudflare Pages relay deployment, see [`cloudflare-proxy/README.md`](cloudflare-proxy/README.md).
 
 ## Notifications
 
@@ -141,4 +141,8 @@ app/src/main/java/com/skianime/app/
 
 ## License
 
-TBD.
+Original project material uses custom source-available terms. You may view it
+and use official, unmodified releases. Written permission is required to
+modify or reuse covered project material. Anime, provider sites, APIs, and
+third-party components are not covered and remain subject to their own rights
+and terms. See [LICENSE](LICENSE) for details.

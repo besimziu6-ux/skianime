@@ -74,15 +74,11 @@ fun SettingsScreen(container: AppContainer, onOfflinePlay: (String) -> Unit = {}
     val audioPreference by container.settings.audioPreference.collectAsStateWithLifecycle()
     val autoSkipOpenings by container.settings.autoSkipOpenings.collectAsStateWithLifecycle()
     val autoSkipEndings by container.settings.autoSkipEndings.collectAsStateWithLifecycle()
-    val savedRelayUrl by container.settings.playbackRelayUrl.collectAsStateWithLifecycle()
-    val savedRelayToken by container.settings.playbackRelayToken.collectAsStateWithLifecycle()
     val downloadFolderUri by container.settings.downloadFolderUri.collectAsStateWithLifecycle()
     val downloads by container.downloads.entries.collectAsStateWithLifecycle()
 
     var anilistInput by remember(savedAniList) { mutableStateOf(savedAniList) }
     var malInput by remember(savedMal) { mutableStateOf(savedMal) }
-    var relayUrlInput by remember(savedRelayUrl) { mutableStateOf(savedRelayUrl) }
-    var relayTokenInput by remember(savedRelayToken) { mutableStateOf(savedRelayToken) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
@@ -92,7 +88,6 @@ fun SettingsScreen(container: AppContainer, onOfflinePlay: (String) -> Unit = {}
     var updateDownloading by remember { mutableStateOf(false) }
     var updateProgress by remember { mutableIntStateOf(0) }
     var backupStatus by remember { mutableStateOf<String?>(null) }
-    var relayStatus by remember { mutableStateOf<String?>(null) }
     var showTokenHelp by rememberSaveable { mutableStateOf(false) }
     var crashReport by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -256,62 +251,11 @@ fun SettingsScreen(container: AppContainer, onOfflinePlay: (String) -> Unit = {}
                     checked = autoSkipEndings,
                     onCheckedChange = container.settings::setAutoSkipEndings
                 )
-                Text(
-                    "Playback relay is optional. Leave both fields empty to connect directly to providers.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedTextField(
-                    value = relayUrlInput,
-                    onValueChange = { relayUrlInput = it },
-                    label = { Text("Relay URL") },
-                    placeholder = { Text("https://your-server.example/api/proxy") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = relayTokenInput,
-                    onValueChange = { relayTokenInput = it },
-                    label = { Text("Relay token") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Button(
-                    onClick = {
-                        val url = relayUrlInput.trim().trimEnd('/')
-                        val token = relayTokenInput.trim()
-                        if (url.isNotEmpty()) {
-                            val parsed = runCatching { android.net.Uri.parse(url) }.getOrNull()
-                            if (parsed?.scheme != "https" || parsed.host.isNullOrBlank() ||
-                                parsed.path != "/api/proxy" || parsed.query != null ||
-                                parsed.fragment != null || parsed.userInfo != null ||
-                                parsed.port !in listOf(-1, 443)
-                            ) {
-                                relayStatus = "Relay URL must be an HTTPS /api/proxy address."
-                                return@Button
-                            }
-                            if (token.isBlank()) {
-                                relayStatus = "Enter the token configured on your relay server."
-                                return@Button
-                            }
-                        } else if (token.isNotEmpty()) {
-                            relayStatus = "Enter a relay URL or clear the relay token too."
-                            return@Button
-                        }
-                        container.settings.setPlaybackRelay(url, token)
-                        relayStatus = if (url.isEmpty()) "Direct playback enabled." else "Playback relay saved."
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Save relay") }
-                relayStatus?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall)
-                }
             }
 
             SettingsSection("Accounts") {
                 Text(
-                    "AniList and MyAnimeList tokens are stored on this device. Playback uses the configured stream relay.",
+                    "AniList and MyAnimeList tokens are stored on this device.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

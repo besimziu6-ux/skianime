@@ -17,7 +17,7 @@ internal class DownloadHttp(
     relayUrl: String,
     private val relayToken: String
 ) {
-    private val relay = relayUrl.takeIf { it.isNotBlank() && relayToken.isNotBlank() }?.toHttpUrl()
+    private val relay = relayUrl.takeIf { it.isNotBlank() }?.toHttpUrl()
     private var bypassRelay = false
 
     fun originalUrl(url: String): String {
@@ -117,14 +117,14 @@ internal class DownloadHttp(
         consume: suspend (Response) -> T
     ): T {
         val request = Request.Builder().url(url)
-            .header("User-Agent", MEDIA_USER_AGENT)
+            .header("User-Agent", if (useRelay) PROXY_USER_AGENT else MEDIA_USER_AGENT)
             .header("Accept", "*/*")
         if (referer.isNotBlank()) {
             request.header("Referer", referer)
             val page = referer.toHttpUrl()
             request.header("Origin", "${page.scheme}://${page.host}")
         }
-        if (useRelay) request.header("Authorization", "Bearer $relayToken")
+        if (useRelay && relayToken.isNotBlank()) request.header("Authorization", "Bearer $relayToken")
         range?.let { request.header("Range", "bytes=${it.offset}-${it.offset + it.length - 1}") }
         return client.newCall(request.build()).executeSource().use { response ->
             if (!response.isSuccessful) throw IOException("Download HTTP ${response.code}")
@@ -136,5 +136,6 @@ internal class DownloadHttp(
         const val MAX_TEXT_BYTES = 4L * 1024 * 1024
         const val MEDIA_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
             "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36"
+        const val PROXY_USER_AGENT = "ski-animeapp/1.1"
     }
 }

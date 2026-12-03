@@ -349,7 +349,7 @@ fun PlayerScreen(
                             }
                         },
                         onError = { message ->
-                            if (relayUrl.isNotBlank() && relayToken.isNotBlank() && !relayBypassed) {
+                            if (relayUrl.isNotBlank() && !relayBypassed) {
                                 relayBypassed = true
                             } else {
                                 val provider = sources?.provider
@@ -912,7 +912,7 @@ private fun VideoPlayer(
         val headers = buildMap {
             put("Referer", sources.pageUrl)
             put("Origin", origin)
-            put("User-Agent", PLAYER_USER_AGENT)
+            put("User-Agent", if (relayUrl.isNotBlank()) PROXY_USER_AGENT else PLAYER_USER_AGENT)
             if (relayUrl.isNotBlank() && relayToken.isNotBlank()) {
                 put("Authorization", "Bearer $relayToken")
             }
@@ -923,7 +923,7 @@ private fun VideoPlayer(
 
         val subtitleConfigs = sources.subtitles.mapIndexed { index, subtitle ->
             MediaItem.SubtitleConfiguration.Builder(
-                Uri.parse(relayMediaUrl(subtitle.url, sources.pageUrl, relayUrl, relayToken))
+                Uri.parse(relayMediaUrl(subtitle.url, sources.pageUrl, relayUrl))
             )
                 .setId("sub-$index")
                 .setMimeType(subtitleMime(subtitle))
@@ -934,7 +934,7 @@ private fun VideoPlayer(
         }
 
         val item = MediaItem.Builder()
-            .setUri(relayMediaUrl(sources.url, sources.pageUrl, relayUrl, relayToken))
+            .setUri(relayMediaUrl(sources.url, sources.pageUrl, relayUrl))
             .setSubtitleConfigurations(subtitleConfigs)
             .build()
 
@@ -971,7 +971,7 @@ private fun VideoPlayer(
             }
             val readyWithoutPicture =
                 exoPlayer.playbackState == Player.STATE_READY && step >= 2
-            val relayStalled = relayUrl.isNotBlank() && relayToken.isNotBlank() && step >= 1
+            val relayStalled = relayUrl.isNotBlank() && step >= 1
             if (readyWithoutPicture || relayStalled || step >= 5) {
                 failureReported = true
                 currentOnError(if (relayStalled) "Relay stream did not start" else "Stream did not start")
@@ -1562,8 +1562,8 @@ private fun EmbedPlayer(
 private fun speedLabel(speed: Float): String =
     if (speed == speed.toInt().toFloat()) "${speed.toInt()}x" else "${speed}x"
 
-private fun relayMediaUrl(url: String, referer: String, relayUrl: String, relayToken: String): String {
-    if (relayUrl.isBlank() || relayToken.isBlank()) return url
+private fun relayMediaUrl(url: String, referer: String, relayUrl: String): String {
+    if (relayUrl.isBlank()) return url
     val relay = runCatching { Uri.parse(relayUrl) }.getOrNull() ?: return url
     return relay.buildUpon()
         .appendQueryParameter("url", url)
@@ -1594,3 +1594,4 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 private const val PLAYER_USER_AGENT =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
         "(KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36"
+private const val PROXY_USER_AGENT = "ski-animeapp/1.1"
