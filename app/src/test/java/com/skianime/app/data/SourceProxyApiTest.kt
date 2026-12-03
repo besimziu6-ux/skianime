@@ -108,6 +108,23 @@ class SourceProxyApiTest {
     }
 
     @Test
+    fun sendsSecondEpisodeForBothAudioChoices() = runBlocking {
+        for (audio in AudioPreference.entries) {
+            val url = "https://media.example/${audio.name.lowercase()}-2.m3u8"
+            server.enqueue(MockResponse().setBody(streamResponse(audio = audio.name.lowercase(), url = url)))
+
+            val source = api.sources(anime, 2, audio, providerId = "anizone")
+
+            val request = server.takeRequest(1, TimeUnit.SECONDS)!!
+            val payload = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
+            assertEquals("2", payload.getValue("episode").jsonPrimitive.content)
+            assertEquals(audio.name.lowercase(), payload.getValue("audio").jsonPrimitive.content)
+            assertEquals(url, source.url)
+            assertEquals(audio, source.audio)
+        }
+    }
+
+    @Test
     fun discoversProvidersAndRetriesWithExplicitIds() = runBlocking {
         val brokenRequested = CountDownLatch(1)
         server.dispatcher = object : Dispatcher() {

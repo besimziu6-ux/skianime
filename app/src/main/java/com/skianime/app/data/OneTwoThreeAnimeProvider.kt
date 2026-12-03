@@ -1,8 +1,8 @@
 package com.skianime.app.data
 
-import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -12,7 +12,8 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
 class OneTwoThreeAnimeProvider(
-    private val client: OkHttpClient
+    private val client: OkHttpClient,
+    private val site: String = SITE
 ) {
 
     suspend fun sources(
@@ -87,10 +88,10 @@ class OneTwoThreeAnimeProvider(
     }
 
     private fun search(query: String): List<AnimeCandidate> {
-        val url = "$SITE/ajax/film/search?keyword=${encode(query)}&_=${System.currentTimeMillis()}"
+        val url = "$site/ajax/film/search?keyword=${encode(query)}&_=${System.currentTimeMillis()}"
         val response = execute(
             url = url,
-            referer = "$SITE/",
+            referer = "$site/",
             accept = "application/json, text/javascript, */*; q=0.01",
             xhr = true
         )
@@ -129,17 +130,26 @@ class OneTwoThreeAnimeProvider(
     }
 
     private fun episodeTarget(slug: String, episode: Int): String? {
-        val variants = listOf(
-            "$slug/1/$episode",
-            "$slug/$episode"
-        ).distinct().let { candidates ->
-            if (episode == 1) candidates + "$slug/1" else candidates
-        }.distinct()
-        for (variant in variants) {
-            val url = "$SITE/ajax/episode/info?epr=${encode(variant)}&ts=1&_=${System.currentTimeMillis()}"
+        val response = execute(
+            url = "$site/ajax/film/sv?id=${encode(slug)}",
+            referer = "$site/anime/$slug",
+            accept = "application/json, text/javascript, */*; q=0.01",
+            xhr = true
+        )
+        if (response.code !in 200..299) throw IOException("123Anime episode list HTTP ${response.code}")
+        val json = runCatching { JSONObject(response.body) }.getOrNull()
+            ?: throw IOException("123Anime episode list returned invalid JSON")
+        // Extra path segments can select a server, so use the ID attached to the exact episode.
+        val ids = ANCHOR.findAll(json.optString("html")).mapNotNull { match ->
+            val attrs = attributes(match.groupValues[1])
+            if (attrs["data-base"]?.toDoubleOrNull() != episode.toDouble()) return@mapNotNull null
+            decodeEntities(attrs["data-id"].orEmpty()).trim().takeIf { it.startsWith("$slug/") }
+        }.distinct().toList()
+        for (id in ids) {
+            val url = "$site/ajax/episode/info?epr=${encode(id)}&ts=1&_=${System.currentTimeMillis()}"
             val response = execute(
                 url = url,
-                referer = "$SITE/anime/$slug",
+                referer = "$site/anime/$slug",
                 accept = "application/json, text/javascript, */*; q=0.01",
                 xhr = true
             )
@@ -152,12 +162,15 @@ class OneTwoThreeAnimeProvider(
     }
 
     private fun streamUrl(target: String): String? {
-        val uri = Uri.parse(target)
-        val origin = "${uri.scheme}://${uri.host}"
-        val token = target.substringAfterLast('/').substringBefore('?')
-        if (token.isEmpty()) return null
+        val uri = target.toHttpUrlOrNull() ?: return null
+        val token = uri.pathSegments.lastOrNull()?.takeIf { it.isNotEmpty() } ?: return null
 
-        val url = "$origin/hs/getSources?id=${encode(token)}"
+        val url = uri.newBuilder()
+            .encodedPath("/hs/getSources")
+            .query(null)
+            .fragment(null)
+            .addQueryParameter("id", token)
+            .build().toString()
         sourceFrom(url, target)?.let { return it }
 
         val cookie = client.newCall(
