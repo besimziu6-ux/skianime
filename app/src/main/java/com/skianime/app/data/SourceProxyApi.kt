@@ -1,0 +1,261 @@
+package com.skianime.app.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+
+internal const val SOURCE_PROXY_URL = "https://api.banime.top"
+internal const val SOURCE_PROXY_USER_AGENT = "ski-animeapp/1.1"
+internal const val PROXY_PROVIDER_PREFIX = "proxy:"
+
+@Serializable
+data class ProxyProvider(
+    val id: String,
+    val name: String,
+    val audio: List<String> = emptyList(),
+    val languages: List<String> = emptyList(),
+    val implemented: Boolean = false
+) {
+    val key: String get() = "$PROXY_PROVIDER_PREFIX$id"
+
+    fun supports(preference: AudioPreference): Boolean = audio.any { it.equals(preference.name, ignoreCase = true) }
+}
+
+class SourceProxyApi(private val client: OkHttpClient, baseUrl: String = SOURCE_PROXY_URL) {
+    private val base = baseUrl.toHttpUrl()
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+    private val catalogMutex = Mutex()
+    private val names = ConcurrentHashMap<String, String>()
+
+    @Volatile private var catalog: List<ProxyProvider> = emptyList()
+
+    @Volatile private var catalogUpdatedAt = 0L
+
+    fun options(audio: AudioPreference): List<SourceOption> = catalog.filter { it.supports(audio) }
+        .map { provider ->
+            SourceOption(provider.key, provider.name, provider.audio.joinToString(" · ") { it.uppercase() })
+        }
+
+    fun name(key: String): String? = names[key]
+
+    suspend fun providers(): List<ProxyProvider> = withContext(Dispatchers.IO) {
+        catalogMutex.withLock {
+            if (catalogUpdatedAt != 0L && System.nanoTime() - catalogUpdatedAt < CATALOG_CACHE_NS) {
+                return@withLock catalog
+            }
+            withSourceRequests {
+                val response = decode<ProviderResponse>(request("api/v1/providers"))
+                catalog = response.providers.filter {
+                    it.implemented && it.id.isNotBlank() && it.name.isNotBlank()
+                }.distinctBy { it.id }
+                catalog.forEach { names[it.key] = it.name }
+                catalogUpdatedAt = System.nanoTime()
+                catalog
+            }
+        }
+    }
+
+    suspend fun sources(
+        anime: Anime,
+        episode: Int,
+        audio: AudioPreference,
+        quality: String? = null,
+        providerId: String? = null,
+        excludeProviderIds: Set<String> = emptySet()
+    ): EpisodeSources = withContext(Dispatchers.IO) {
+        if (providerId == null) {
+            val available = providers().filter { it.supports(audio) && it.id !in excludeProviderIds }
+            return@withContext firstSource(
+                attempts = available.map { provider ->
+                    SourceAttempt(provider.name) {
+                        sources(anime, episode, audio, quality, provider.id, excludeProviderIds)
+                    }
+                },
+                audio = audio,
+                timeoutMs = PROVIDER_TIMEOUT_MS,
+                allowEmbed = false
+            )
+        }
+        withSourceRequests {
+            val payload = ResolveRequest(
+                anime = ResolveAnime(
+                    anilistId = anime.id,
+                    malId = anime.idMal,
+                    titles = listOfNotNull(anime.titleEnglish, anime.titleRomaji, anime.titleNative)
+                        .filter { it.isNotBlank() }.distinct(),
+                    year = anime.seasonYear,
+                    format = anime.format
+                ),
+                episode = episode,
+                audio = audio.name.lowercase(),
+                quality = quality ?: "auto",
+                providerId = providerId,
+                excludeProviderIds = excludeProviderIds.toList()
+            )
+            val request = request("api/v1/resolve").post(
+                json.encodeToString(payload).toRequestBody("application/json; charset=utf-8".toMediaType())
+            )
+            val response = decode<ResolveResponse>(request)
+            toSources(response, audio, providerId, excludeProviderIds)
+        }
+    }
+
+    // Report the rejected field without including provider payloads or signed URLs in errors.
+    @Suppress("ThrowsCount")
+    private fun toSources(
+        response: ResolveResponse,
+        audio: AudioPreference,
+        providerId: String?,
+        excluded: Set<String>
+    ): EpisodeSources {
+        val provider = response.provider
+        if (provider.id.isBlank() || provider.id in excluded) {
+            throw IOException("Source server returned the wrong provider")
+        }
+        if (providerId != null && provider.id != providerId) {
+            throw IOException("Source server returned the wrong provider")
+        }
+        val stream = response.stream
+        val actualAudio = when (stream.audio.lowercase()) {
+            "sub" -> AudioPreference.SUB
+            "dub" -> AudioPreference.DUB
+            else -> throw IOException("Source server did not identify the audio")
+        }
+        if (actualAudio != audio) {
+            throw IOException("Source server returned ${actualAudio.label} for ${audio.label}")
+        }
+        val kind = when (stream.kind.lowercase()) {
+            "hls" -> PlaybackKind.HLS
+            "progressive" -> PlaybackKind.PROGRESSIVE
+            else -> throw IOException("Source server did not return direct media")
+        }
+        val url = mediaUrl(stream.url) ?: throw IOException("Source server returned an invalid media URL")
+        val pageUrl = mediaUrl(stream.pageUrl) ?: throw IOException("Source server returned an invalid page URL")
+        val key = "$PROXY_PROVIDER_PREFIX${provider.id}"
+        names[key] = provider.name.ifBlank { provider.id }
+        return EpisodeSources(
+            url = url,
+            pageUrl = pageUrl,
+            qualities = stream.qualities.filter { it.isNotBlank() }.ifEmpty { listOf("auto") },
+            subtitles = stream.subtitles.mapNotNull { it.toSubtitle() },
+            kind = kind,
+            audio = actualAudio,
+            provider = key
+        )
+    }
+
+    private fun ResolvedSubtitle.toSubtitle(): Subtitle? {
+        val subtitleUrl = mediaUrl(url) ?: return null
+        return Subtitle(subtitleUrl, label, language, isDefault, format)
+    }
+
+    private fun request(path: String): Request.Builder = Request.Builder()
+        .url(base.newBuilder().addPathSegments(path).build())
+        .header("Accept", "application/json")
+        .header("User-Agent", SOURCE_PROXY_USER_AGENT)
+
+    private inline fun <reified T> decode(request: Request.Builder): T {
+        val text = client.newCall(request.build()).executeSource().use { response ->
+            val body = response.sourceText()
+            if (!response.isSuccessful) {
+                val code = try {
+                    json.decodeFromString<ErrorResponse>(body).error.code
+                        .takeIf {
+                            it.length in 1..MAX_ERROR_CODE_LENGTH &&
+                                it.all { char -> char in 'A'..'Z' || char == '_' }
+                        }
+                } catch (_: SerializationException) {
+                    null
+                }
+                throw IOException("Source server: ${code ?: "HTTP ${response.code}"}")
+            }
+            body
+        }
+        return try {
+            json.decodeFromString<T>(text)
+        } catch (_: SerializationException) {
+            throw IOException("Source server returned an invalid response")
+        }
+    }
+
+    private fun mediaUrl(value: String): String? {
+        val url = value.toHttpUrlOrNull() ?: return null
+        if (!url.isHttps || url.username.isNotEmpty() || url.password.isNotEmpty()) return null
+        return value
+    }
+
+    private companion object {
+        const val CATALOG_CACHE_NS = 60_000_000_000L
+        const val MAX_ERROR_CODE_LENGTH = 64
+        const val PROVIDER_TIMEOUT_MS = 7_000L
+    }
+}
+
+@Serializable
+private data class ProviderResponse(val providers: List<ProxyProvider>)
+
+@Serializable
+private data class ResolveAnime(
+    val anilistId: Int,
+    val malId: Int?,
+    val titles: List<String>,
+    val year: Int?,
+    val format: String?
+)
+
+@Serializable
+private data class ResolveRequest(
+    val anime: ResolveAnime,
+    val episode: Int,
+    val audio: String,
+    val quality: String,
+    val providerId: String?,
+    val excludeProviderIds: List<String>
+)
+
+@Serializable
+private data class ResolveResponse(val provider: ResolvedProvider, val stream: ProxyStream)
+
+@Serializable
+private data class ResolvedProvider(val id: String, val name: String)
+
+@Serializable
+private data class ProxyStream(
+    val url: String,
+    val pageUrl: String,
+    val kind: String,
+    val audio: String,
+    val qualities: List<String> = emptyList(),
+    val subtitles: List<ResolvedSubtitle> = emptyList()
+)
+
+@Serializable
+private data class ResolvedSubtitle(
+    val url: String,
+    val label: String = "Subtitles",
+    val language: String = "und",
+    val isDefault: Boolean = false,
+    val format: String? = null
+)
+
+@Serializable
+private data class ErrorResponse(val error: SourceError)
+
+@Serializable
+private data class SourceError(val code: String)

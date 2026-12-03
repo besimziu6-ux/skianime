@@ -174,7 +174,7 @@ class SettingsStore(context: Context) {
         const val KEY_RELAY_TOKEN = "playback_relay_token"
         const val KEY_DOWNLOAD_FOLDER = "download_folder_uri"
         const val RETIRED_RELAY_URL = "https://skianime.pages.dev/api/proxy"
-        const val DEFAULT_RELAY_URL = "https://api.banime.top/api/proxy"
+        const val DEFAULT_RELAY_URL = "$SOURCE_PROXY_URL/api/proxy"
         const val KEY_SEARCH_HISTORY = "search_history"
         const val MAX_SEARCH_HISTORY = 12
     }

@@ -14,7 +14,7 @@ An Android app for finding anime, keeping a watchlist, and watching episodes.
 
 Browse the current season from AniList, search for a title, read the details, then play an episode. AniList and MyAnimeList accounts are optional and only needed for list tracking.
 
-Provider lookup runs on the device. Media playback and downloads use the built-in relay, with direct fallback when the relay fails. No relay configuration is required.
+Episode playback and downloads first resolve sources through `https://api.banime.top`. The app falls back to its built-in providers when the source server fails. Media requests use the built-in relay, with direct fallback when the relay fails. No relay configuration is required.
 
 ## Features
 
@@ -24,8 +24,9 @@ Provider lookup runs on the device. Media playback and downloads use the built-i
 - Weekly airing calendar with a day picker and local airing times
 - Search across AniList's catalogue, with quick suggestions and a search button
 - Detail screen with cover, score, genres, and synopsis
-- Episode list resolved on device from eight providers, with automatic fallback
-- Source picker in the player, showing each provider's name and how long it took to resolve
+- Episode lists from built-in providers and AniList episode counts
+- Source resolution through the server, with eight built-in providers as fallback
+- Source picker loaded from the server's provider catalog, with resolution timing
 - HLS and MP4 playback with ExoPlayer, including a subtitle picker
 - Built-in media relay for playlists, segments, and byte-range requests, with direct fallback
 - Video quality selection when a stream provides multiple resolutions
@@ -74,15 +75,19 @@ Tracking uses the service you pick in the "Add to list" dialog. AniList entries 
 
 ## Playback
 
-Eight providers are tried in order until one returns a stream. For subbed playback the order is AniHQ, AniZone, AniLight, Anikoto, AniCrush, KickAssAnime, ANV, then 123Anime. For dubs it is AniLight, 123Anime, AniHQ, Anikoto, AniCrush, KickAssAnime, ANV, then AniZone. Providers with an explicit language mismatch are skipped. A provider that can only offer a browser player page is held back until every provider with a direct stream has been tried. The player's source picker can pin any of them, and it times each one so slow or broken sources are visible before you switch.
+The app sends anime metadata, episode number, requested audio, quality, and excluded providers to `POST https://api.banime.top/api/v1/resolve`. It maps the returned direct HLS or progressive media URL, provider page, and subtitles into ExoPlayer playback or the episode downloader. Requests use `User-Agent: ski-animeapp/1.1` without a bearer token. A server lookup has an 18-second deadline, and returned audio must match the request.
+
+The app reads `GET /api/v1/providers` and caches the catalog for one minute. Automatic lookup tries implemented providers for the requested audio, with two concurrent requests and a seven-second deadline per provider. Every resolve request sends an explicit `providerId`; failed server providers are sent as `excludeProviderIds`. The source picker uses the same catalog and can pin one provider. New server providers appear without an app update, and source checks run at most two at a time.
+
+If the source server fails, the app tries its eight native providers with at most two active lookups. These are AniZone, AniHQ, AniLight, Anikoto, AniCrush, KickAssAnime, ANV, and 123Anime. Providers with an explicit audio mismatch are skipped. Browser-only sources are held back until direct streams have been tried and are disabled on Android TV.
 
 `AniZoneProvider` searches AniZone by title, matches the best result, reads the show page, and pulls the HLS manifest and subtitle tracks out of the player payload. `AniHqProvider` uses the WordPress AJAX search, resolves the series post and episode list, verifies the requested audio variant, and extracts direct streams from its player sources before using a WebView. Its Sub/Dub matching and host-specific extraction were informed by [Anivexa-API](https://github.com/walterwhite-69/Anivexa-API). `AniLightProvider` matches on AniList ids, verifies a source session, and resolves MP4 streams plus VTT subtitles through signed tokens. `AnikotoProvider` searches by title, walks the episode and server AJAX endpoints, then decrypts the MegaPlay payload. `AniCrushProvider` looks the title up in AniCrush's catalogue API to get its MyAnimeList id and plays it through MegaPlay. `OneTwoThreeAnimeProvider` searches the title, requests the episode info, reads the embed page, and resolves the HLS source. `MegaPlayResolver` holds the MegaPlay decoding shared by Anikoto and AniCrush. `KickAssAnimeProvider` uses the KAA JSON API for search, episode lists and its HLS manifests. `AnvProvider` posts the AniList id to ANV and reads the sub or dub variants, including their subtitle tracks.
 
-Streams play through ExoPlayer with the provider page sent as `Referer`. Subtitles are side-loaded with the same headers, so external VTT and ASS tracks render as tracks rather than being ignored. When a provider hands back a player page instead of a file, `EmbedResolver` opens the page, pulls the direct HLS or MP4 out of it, and verifies the manifest before playback. A page that cannot be resolved falls back to an in-app WebView, and the next provider is tried first.
+Streams play through ExoPlayer. The media relay URL is built as `/api/proxy?url=<encoded stream.url>&referer=<encoded stream.pageUrl>`, preserving signed query parameters. Subtitles use the same relay and headers. If the relay fails, playback retries the original media URL directly with the provider page as `Referer`. For native fallback sources, `EmbedResolver` can extract direct HLS or MP4 from player pages; unresolved browser pages can use an in-app WebView on non-TV devices.
 
 The audio preference is stored locally and can be changed from the player or Settings. When a source only has one audio track, the player keeps it and the button still lets you ask for the other, which triggers a reload with the fallback order for that audio.
 
-If a stream returns a player error, reports no video track, or reports ready without drawing a frame, the app drops that provider and resolves the next one. A source that still has no picture after 60 seconds also counts as failed.
+If a stream returns a player error, reports no video track, or reports ready without drawing a frame, the app retries directly or resolves another provider. A stalled relay is bypassed after 10 seconds; a direct stream with no picture after 30 seconds counts as failed.
 
 Streams come from third-party sites. If their markup changes, episode resolution breaks until the provider is updated.
 
@@ -107,6 +112,8 @@ app/src/main/java/com/skianime/app/
     AnikotoProvider.kt   AJAX episode/server walk, MegaPlay decryption
     OneTwoThreeAnimeProvider.kt  embed page and HLS resolution
     AnimeRepository.kt   fallback ordering for episodes and sources
+    SourceProxyApi.kt    server provider catalog and episode resolution
+    MediaRelay.kt        relay URL encoding and original media URL recovery
     UpdateChecker.kt     GitHub release check, APK download, install intent
     SettingsStore.kt     token and notification storage
     EpisodeNotifier.kt   new episode checks and notifications

@@ -27,6 +27,7 @@ import com.skianime.app.data.MalApi
 import com.skianime.app.data.NewEpisodeWorker
 import com.skianime.app.data.OneTwoThreeAnimeProvider
 import com.skianime.app.data.SettingsStore
+import com.skianime.app.data.SourceProxyApi
 import com.skianime.app.data.UpdateChecker
 import com.skianime.app.data.WatchStore
 import okhttp3.OkHttpClient
@@ -129,7 +130,8 @@ class AppContainer(private val context: Context) {
         kickass = kickass,
         anvProvider = anv,
         oneTwoThree = oneTwoThree,
-        settings = settings
+        settings = settings,
+        sourceProxy = SourceProxyApi(sourceClient)
     )
 
     fun checkNewEpisodesNow() {

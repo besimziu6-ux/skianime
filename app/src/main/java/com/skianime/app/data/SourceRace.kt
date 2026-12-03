@@ -13,10 +13,10 @@ import kotlinx.coroutines.withTimeout
 
 internal data class SourceAttempt(val name: String, val call: suspend () -> EpisodeSources)
 
-internal suspend fun sourceResult(
+internal suspend fun <T> sourceResult(
     timeoutMs: Long = 30_000L,
-    call: suspend () -> EpisodeSources
-): Result<EpisodeSources> = try {
+    call: suspend () -> T
+): Result<T> = try {
     Result.success(withTimeout(timeoutMs) { withSourceRequests { call() } })
 } catch (timeout: TimeoutCancellationException) {
     currentCoroutineContext().ensureActive()

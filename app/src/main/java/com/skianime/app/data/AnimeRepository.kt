@@ -16,7 +16,8 @@ class AnimeRepository(
     private val kickass: KickAssAnimeProvider,
     private val anvProvider: AnvProvider,
     private val oneTwoThree: OneTwoThreeAnimeProvider,
-    private val settings: SettingsStore
+    private val settings: SettingsStore,
+    private val sourceProxy: SourceProxyApi
 ) {
     private val animeCache = ConcurrentHashMap<Int, Anime>()
     private val episodeCache = ConcurrentHashMap<Int, List<Episode>>()
@@ -80,11 +81,16 @@ class AnimeRepository(
         )
     }
 
-    fun sourceOptions(audio: AudioPreference): List<SourceOption> =
-        specs(audio).map { SourceOption(it.id, it.name, it.note) }
+    fun sourceOptions(audio: AudioPreference): List<SourceOption> = sourceProxy.options(audio)
+        .ifEmpty { specs(audio).map { SourceOption(it.id, it.name, it.note) } }
+
+    suspend fun refreshSourceOptions(audio: AudioPreference): List<SourceOption> {
+        sourceResult(4_000L) { sourceProxy.providers() }
+        return sourceOptions(audio)
+    }
 
     fun sourceName(id: String?): String =
-        id?.let { SOURCE_NAMES[it] } ?: ""
+        id?.let { sourceProxy.name(it) ?: SOURCE_NAMES[it] ?: it.removePrefix(PROXY_PROVIDER_PREFIX) } ?: ""
 
     suspend fun sources(
         anime: Anime,
@@ -96,6 +102,21 @@ class AnimeRepository(
         allowEmbed: Boolean = true,
         timeoutMs: Long = SOURCE_ATTEMPT_TIMEOUT
     ): EpisodeSources {
+        val availablePreferred = preferred?.takeUnless { it in exclude }
+        if (availablePreferred == null || availablePreferred.startsWith(PROXY_PROVIDER_PREFIX)) {
+            val remote = sourceResult(SOURCE_PROXY_TIMEOUT) {
+                sourceProxy.sources(
+                    anime = anime,
+                    episode = episode,
+                    audio = audio,
+                    quality = quality,
+                    providerId = availablePreferred?.removePrefix(PROXY_PROVIDER_PREFIX),
+                    excludeProviderIds = exclude.filter { it.startsWith(PROXY_PROVIDER_PREFIX) }
+                        .map { it.removePrefix(PROXY_PROVIDER_PREFIX) }.toSet()
+                )
+            }
+            remote.getOrNull()?.let { return it }
+        }
         val attempts = specs(audio)
             .filterNot { it.id in exclude }
             .sortedByDescending { it.id == preferred }
@@ -169,6 +190,20 @@ class AnimeRepository(
         audio: AudioPreference,
         id: String
     ): SourceStatus {
+        if (id.startsWith(PROXY_PROVIDER_PREFIX)) {
+            val option = sourceProxy.options(audio).firstOrNull { it.id == id }
+                ?: SourceOption(id, sourceName(id), audio.label)
+            val started = System.currentTimeMillis()
+            val result = sourceResult(SOURCE_PROXY_TIMEOUT) {
+                sourceProxy.sources(anime, episode, audio, providerId = id.removePrefix(PROXY_PROVIDER_PREFIX))
+            }
+            return SourceStatus(
+                option,
+                if (result.isSuccess) ProbeState.READY else ProbeState.FAILED,
+                System.currentTimeMillis() - started,
+                result.exceptionOrNull()?.message
+            )
+        }
         val spec = specs(audio).firstOrNull { it.id == id }
             ?: return SourceStatus(
                 SourceOption(id, id, ""),
@@ -302,3 +337,4 @@ private data class SourceKey(val anime: Int, val episode: Int, val audio: AudioP
 private data class CachedSource(val source: EpisodeSources, val createdAt: Long)
 private const val SOURCE_CACHE_NS = 120_000_000_000L
 private const val SOURCE_ATTEMPT_TIMEOUT = 12_000L
+private const val SOURCE_PROXY_TIMEOUT = 18_000L

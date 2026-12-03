@@ -109,10 +109,14 @@ import com.skianime.app.data.ProbeState
 import com.skianime.app.data.SkipInterval
 import com.skianime.app.data.SourceStatus
 import com.skianime.app.data.Subtitle
+import com.skianime.app.data.SOURCE_PROXY_USER_AGENT
+import com.skianime.app.data.mediaRelayUrl
 
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 object PlayerPip {
     @Volatile
@@ -242,12 +246,16 @@ fun PlayerScreen(
     LaunchedEffect(showSourceSheet, audioPreference) {
         if (!showSourceSheet) return@LaunchedEffect
         val media = anime ?: return@LaunchedEffect
-        val options = container.repo.sourceOptions(audioPreference)
+        sourceStatuses = emptyList()
+        val options = container.repo.refreshSourceOptions(audioPreference)
         sourceStatuses = options.map { SourceStatus(it, ProbeState.CHECKING, null, null) }
+        val probes = Semaphore(2)
         coroutineScope {
             for (option in options) {
                 launch {
-                    val status = container.repo.probe(media, episode, audioPreference, option.id)
+                    val status = probes.withPermit {
+                        container.repo.probe(media, episode, audioPreference, option.id)
+                    }
                     sourceStatuses = sourceStatuses.map { current ->
                         if (current.option.id == option.id) status else current
                     }
@@ -912,7 +920,7 @@ private fun VideoPlayer(
         val headers = buildMap {
             put("Referer", sources.pageUrl)
             put("Origin", origin)
-            put("User-Agent", if (relayUrl.isNotBlank()) PROXY_USER_AGENT else PLAYER_USER_AGENT)
+            put("User-Agent", if (relayUrl.isNotBlank()) SOURCE_PROXY_USER_AGENT else PLAYER_USER_AGENT)
             if (relayUrl.isNotBlank() && relayToken.isNotBlank()) {
                 put("Authorization", "Bearer $relayToken")
             }
@@ -923,7 +931,7 @@ private fun VideoPlayer(
 
         val subtitleConfigs = sources.subtitles.mapIndexed { index, subtitle ->
             MediaItem.SubtitleConfiguration.Builder(
-                Uri.parse(relayMediaUrl(subtitle.url, sources.pageUrl, relayUrl))
+                Uri.parse(mediaRelayUrl(subtitle.url, sources.pageUrl, relayUrl))
             )
                 .setId("sub-$index")
                 .setMimeType(subtitleMime(subtitle))
@@ -934,7 +942,7 @@ private fun VideoPlayer(
         }
 
         val item = MediaItem.Builder()
-            .setUri(relayMediaUrl(sources.url, sources.pageUrl, relayUrl))
+            .setUri(mediaRelayUrl(sources.url, sources.pageUrl, relayUrl))
             .setSubtitleConfigurations(subtitleConfigs)
             .build()
 
@@ -1562,16 +1570,6 @@ private fun EmbedPlayer(
 private fun speedLabel(speed: Float): String =
     if (speed == speed.toInt().toFloat()) "${speed.toInt()}x" else "${speed}x"
 
-private fun relayMediaUrl(url: String, referer: String, relayUrl: String): String {
-    if (relayUrl.isBlank()) return url
-    val relay = runCatching { Uri.parse(relayUrl) }.getOrNull() ?: return url
-    return relay.buildUpon()
-        .appendQueryParameter("url", url)
-        .appendQueryParameter("referer", referer)
-        .build()
-        .toString()
-}
-
 private fun subtitleMime(subtitle: Subtitle): String {
     val format = subtitle.format?.lowercase()
     return when {
@@ -1594,4 +1592,3 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 private const val PLAYER_USER_AGENT =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
         "(KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36"
-private const val PROXY_USER_AGENT = "ski-animeapp/1.1"

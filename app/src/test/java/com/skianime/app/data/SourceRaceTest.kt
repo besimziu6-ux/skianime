@@ -53,7 +53,7 @@ class SourceRaceTest {
 
     @Test
     fun convertsStackOverflowIntoProviderFailure() = runBlocking {
-        val result = sourceResult { throw StackOverflowError("parser recursion") }
+        val result = sourceResult<EpisodeSources> { throw StackOverflowError("parser recursion") }
 
         assertTrue(result.exceptionOrNull() is IOException)
         assertFalse(result.isSuccess)
