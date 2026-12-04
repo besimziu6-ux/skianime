@@ -15,8 +15,8 @@ android {
         applicationId = "com.skianime.app"
         minSdk = 25
         targetSdk = 36
-        versionCode = 26
-        versionName = "0.9.17"
+        versionCode = 27
+        versionName = "0.9.18"
 
         ndk {
             // Keep 32-bit devices installable alongside 64-bit ones.
@@ -49,7 +49,9 @@ android {
     }
 
     testOptions {
+        unitTests.isIncludeAndroidResources = true
         unitTests.all {
+            it.maxHeapSize = "1536m"
             it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
         }
     }
@@ -99,4 +101,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     testImplementation("org.json:json:20240303")
+    testImplementation("org.robolectric:robolectric:4.16.1")
+    testImplementation("org.mockito:mockito-core:5.14.2")
 }

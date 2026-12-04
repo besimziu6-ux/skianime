@@ -1,0 +1,160 @@
+package com.skianime.app.ui
+
+import android.app.Activity
+import android.app.Application
+import android.os.Looper
+import android.view.KeyEvent
+import android.view.LayoutInflater
+import android.view.View
+import androidx.annotation.OptIn
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
+import androidx.media3.common.text.CueGroup
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.source.SinglePeriodTimeline
+import com.skianime.app.R
+import com.skianime.app.data.SkipInterval
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.mockito.ArgumentMatchers.anyInt
+import org.mockito.ArgumentMatchers.anyLong
+import org.mockito.Mockito.doAnswer
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.verify
+import org.mockito.Mockito.`when`
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+
+@OptIn(UnstableApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], application = Application::class, qualifiers = "television")
+class RemotePlayerViewTest {
+    private lateinit var activity: ActivityController<Activity>
+    private lateinit var view: RemotePlayerView
+    private lateinit var player: Player
+    private var position = 50_000L
+
+    @Before
+    fun setUp() {
+        activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val context = activity.get()
+        context.setTheme(R.style.Theme_Skianime)
+        player = mock(Player::class.java)
+        `when`(player.applicationLooper).thenReturn(Looper.getMainLooper())
+        `when`(player.isCommandAvailable(anyInt())).thenReturn(true)
+        `when`(
+            player.availableCommands
+        ).thenReturn(Player.Commands.Builder().addAllCommands().build())
+        `when`(player.currentTracks).thenReturn(Tracks.EMPTY)
+        `when`(player.currentCues).thenReturn(CueGroup.EMPTY_TIME_ZERO)
+        `when`(player.mediaMetadata).thenReturn(MediaMetadata.EMPTY)
+        `when`(player.currentMediaItem).thenReturn(MediaItem.EMPTY)
+        `when`(player.videoSize).thenReturn(VideoSize.UNKNOWN)
+        `when`(player.playbackParameters).thenReturn(PlaybackParameters.DEFAULT)
+        `when`(
+            player.trackSelectionParameters
+        ).thenReturn(TrackSelectionParameters.DEFAULT_WITHOUT_CONTEXT)
+        `when`(
+            player.currentTimeline
+        ).thenReturn(SinglePeriodTimeline(120_000_000, true, false, false, null, MediaItem.EMPTY))
+        `when`(player.duration).thenReturn(120_000)
+        `when`(player.contentDuration).thenReturn(120_000)
+        `when`(player.playbackState).thenReturn(Player.STATE_READY)
+        `when`(player.playWhenReady).thenReturn(true)
+        `when`(player.currentPosition).thenAnswer { position }
+        doAnswer {
+            position = it.getArgument(0)
+            null
+        }.`when`(player).seekTo(anyLong())
+        view =
+            LayoutInflater.from(context).inflate(R.layout.playback_view, null) as RemotePlayerView
+        view.player = player
+        context.setContentView(view)
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY)
+        )
+        view.layout(0, 0, 1920, 1080)
+    }
+
+    @After
+    fun tearDown() {
+        view.player = null
+        activity.pause().stop().destroy()
+    }
+
+    @Test
+    fun remoteWorksImmediatelyWithoutTouchingThePlayer() {
+        assertTrue(view.hasFocus())
+
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertEquals(60_000L, position)
+        press(KeyEvent.KEYCODE_DPAD_LEFT)
+        assertEquals(50_000L, position)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        verify(player).pause()
+    }
+
+    @Test
+    fun remoteSeeksWithHiddenControlsAndClampsToTheEpisodeBounds() {
+        view.hideController()
+        position = 119_000
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertEquals(120_000L, position)
+        position = 2_000
+        press(KeyEvent.KEYCODE_MEDIA_REWIND)
+        assertEquals(0L, position)
+        press(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)
+        assertEquals(10_000L, position)
+    }
+
+    @Test
+    fun menuAndSkipButtonsCanBeActivatedFromTheRemote() {
+        var options = 0
+        var skipped = 0
+        view.onOptions = { options++ }
+        view.onSkipSegment = {
+            skipped++
+            true
+        }
+        view.setActiveSkip(SkipInterval("op", 10.0, 90.0))
+
+        press(KeyEvent.KEYCODE_MENU)
+        assertEquals(1, options)
+        press(KeyEvent.KEYCODE_MEDIA_NEXT)
+        assertEquals(1, skipped)
+        val skip = view.findViewById<View>(R.id.skip_segment)
+        assertEquals(View.VISIBLE, skip.visibility)
+        assertTrue(skip.requestFocus())
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(2, skipped)
+        view.setActiveSkip(null)
+        assertEquals(View.GONE, skip.visibility)
+    }
+
+    @Test
+    fun dpadCanReachTheTimelineAndOptionsButton() {
+        val timeline = view.findViewById<View>(androidx.media3.ui.R.id.exo_progress)
+        assertTrue(timeline.requestFocus())
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals(R.id.playback_options, view.findFocus()?.id)
+        press(KeyEvent.KEYCODE_DPAD_UP)
+        assertEquals(androidx.media3.ui.R.id.exo_progress, view.findFocus()?.id)
+    }
+
+    private fun press(key: Int) {
+        assertTrue(view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key)))
+        view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
+    }
+}

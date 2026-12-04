@@ -162,7 +162,12 @@ class AnikotoProvider(
                 servers += KotoServer(
                     linkId = linkId,
                     name = stripTags(item.groupValues[2]),
-                    audio = audio
+                    audio = audio,
+                    subtitleType = when (group.groupValues[1].lowercase()) {
+                        "sub" -> SubtitleType.HARD
+                        "softsub" -> SubtitleType.SOFT
+                        else -> SubtitleType.UNKNOWN
+                    }
                 )
             }
         }
@@ -212,7 +217,8 @@ class AnikotoProvider(
                     PlaybackKind.PROGRESSIVE
                 },
                 audio = audio,
-                provider = "Anikoto"
+                provider = "Anikoto",
+                subtitleType = server.subtitleType
             )
         }
 
@@ -228,7 +234,8 @@ class AnikotoProvider(
                 PlaybackKind.PROGRESSIVE
             },
             audio = audio,
-            provider = "Anikoto"
+            provider = "Anikoto",
+            subtitleType = server.subtitleType
         )
     }
 
@@ -322,5 +329,10 @@ private data class KotoShow(
 
 private data class ScoredKoto(val show: KotoShow, val score: Double)
 private data class KotoRow(val number: Int, val ids: String, val url: String)
-private data class KotoServer(val linkId: String, val name: String, val audio: AudioPreference?)
+private data class KotoServer(
+    val linkId: String,
+    val name: String,
+    val audio: AudioPreference?,
+    val subtitleType: SubtitleType = SubtitleType.UNKNOWN
+)
 private data class KotoResponse(val code: Int, val body: String)

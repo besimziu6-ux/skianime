@@ -1,9 +1,6 @@
 package com.skianime.app.ui
 
-import android.content.Intent
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -121,24 +118,14 @@ fun DetailScreen(
         ).show()
     }
 
-    val folderPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        if (uri == null) {
+    val pickFolder = rememberDownloadFolderPicker(
+        onSelected = { folder ->
+            container.settings.setDownloadFolderUri(folder)
+            pendingDownload?.let { enqueueDownload(it, folder) }
             pendingDownload = null
-            return@rememberLauncherForActivityResult
-        }
-        runCatching {
-            context.contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            )
-        }
-        val folder = uri.toString()
-        container.settings.setDownloadFolderUri(folder)
-        pendingDownload?.let { enqueueDownload(it, folder) }
-        pendingDownload = null
-    }
+        },
+        onDismiss = { pendingDownload = null }
+    )
 
     LaunchedEffect(animeId, attempt) {
         loading = true
@@ -267,7 +254,7 @@ fun DetailScreen(
                 downloadChoice = null
                 if (downloadFolderUri.isBlank()) {
                     pendingDownload = selected
-                    folderPicker.launch(null)
+                    pickFolder()
                 } else {
                     enqueueDownload(selected, downloadFolderUri)
                 }

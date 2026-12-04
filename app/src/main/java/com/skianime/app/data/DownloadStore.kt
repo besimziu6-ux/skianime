@@ -21,7 +21,8 @@ data class EpisodeDownload(
     val bytes: Long = 0,
     val directoryUri: String? = null,
     val source: EpisodeSources? = null,
-    val message: String? = null
+    val message: String? = null,
+    val skipIntervals: List<SkipInterval> = emptyList()
 )
 
 class DownloadStore(context: Context) {
@@ -79,10 +80,19 @@ class DownloadStore(context: Context) {
         .put("bytes", entry.bytes)
         .put("directory", entry.directoryUri.orEmpty())
         .put("message", entry.message.orEmpty())
+        .put("skipIntervals", JSONArray().apply {
+            entry.skipIntervals.forEach { interval ->
+                put(JSONObject()
+                    .put("type", interval.type)
+                    .put("start", interval.startSeconds)
+                    .put("end", interval.endSeconds))
+            }
+        })
         .apply {
             entry.source?.let { source ->
                 put("url", source.url)
                 put("kind", source.kind.name)
+                put("subtitleType", source.subtitleType.name)
                 put("subtitles", JSONArray().apply {
                     source.subtitles.forEach { subtitle ->
                         put(JSONObject()
@@ -101,6 +111,7 @@ class DownloadStore(context: Context) {
         val quality = json.getString("quality")
         val url = json.optString("url").takeIf { it.isNotBlank() }
         val subtitles = json.optJSONArray("subtitles") ?: JSONArray()
+        val intervals = json.optJSONArray("skipIntervals") ?: JSONArray()
         return EpisodeDownload(
             id = json.getString("id"),
             anime = Anime(
@@ -120,6 +131,16 @@ class DownloadStore(context: Context) {
             bytes = json.optLong("bytes"),
             directoryUri = json.optString("directory").takeIf { it.isNotBlank() },
             message = json.optString("message").takeIf { it.isNotBlank() },
+            skipIntervals = (0 until intervals.length()).mapNotNull { index ->
+                val item = intervals.optJSONObject(index) ?: return@mapNotNull null
+                val type = item.optString("type")
+                val start = item.optDouble("start", Double.NaN)
+                val end = item.optDouble("end", Double.NaN)
+                if (type !in setOf("op", "ed") || !start.isFinite() || !end.isFinite() || start < 0 || end <= start) {
+                    return@mapNotNull null
+                }
+                SkipInterval(type, start, end)
+            },
             source = url?.let {
                 EpisodeSources(
                     url = it,
@@ -136,7 +157,9 @@ class DownloadStore(context: Context) {
                         )
                     },
                     kind = PlaybackKind.valueOf(json.getString("kind")),
-                    audio = audio
+                    audio = audio,
+                    subtitleType = SubtitleType.entries.firstOrNull { type -> type.name == json.optString("subtitleType") }
+                        ?: SubtitleType.UNKNOWN
                 )
             }
         )

@@ -36,7 +36,8 @@ data class Subtitle(
     val label: String,
     val language: String,
     val isDefault: Boolean,
-    val format: String? = null
+    val format: String? = null,
+    val embeddedTrack: String? = null
 )
 
 enum class AudioPreference(val label: String) {
@@ -50,6 +51,18 @@ enum class PlaybackKind {
     EMBED
 }
 
+enum class SubtitleType(val label: String) {
+    HARD("Hardsub"),
+    SOFT("Softsub"),
+    UNKNOWN("Subtitle type unreported")
+}
+
+internal fun subtitleType(value: String?): SubtitleType = when (value?.lowercase()) {
+    "hard", "hardsub" -> SubtitleType.HARD
+    "soft", "softsub" -> SubtitleType.SOFT
+    else -> SubtitleType.UNKNOWN
+}
+
 data class EpisodeSources(
     val url: String,
     val pageUrl: String,
@@ -57,7 +70,8 @@ data class EpisodeSources(
     val subtitles: List<Subtitle>,
     val kind: PlaybackKind = PlaybackKind.HLS,
     val audio: AudioPreference? = null,
-    val provider: String? = null
+    val provider: String? = null,
+    val subtitleType: SubtitleType = SubtitleType.UNKNOWN
 )
 
 data class TrackedAnime(

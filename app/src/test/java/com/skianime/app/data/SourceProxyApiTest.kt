@@ -1,5 +1,8 @@
 package com.skianime.app.data
 
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -18,9 +21,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.IOException
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 class SourceProxyApiTest {
     private val server = MockWebServer()
@@ -61,7 +61,12 @@ class SourceProxyApiTest {
 
         assertEquals(listOf("anizone", "new-source"), api.providers().map { it.id })
         assertEquals(listOf("proxy:new-source"), api.options(AudioPreference.DUB).map { it.id })
-        assertEquals(listOf("proxy:anizone", "proxy:new-source"), api.options(AudioPreference.SUB).map { it.id })
+        assertEquals(
+            listOf("proxy:anizone", "proxy:new-source"),
+            api.options(AudioPreference.SUB).map {
+                it.id
+            }
+        )
         val request = server.takeRequest(1, TimeUnit.SECONDS)!!
         assertEquals("GET", request.method)
         assertEquals("/api/v1/providers", request.path)
@@ -85,7 +90,12 @@ class SourceProxyApiTest {
         val metadata = payload.getValue("anime").jsonObject
         assertEquals("1", metadata.getValue("anilistId").jsonPrimitive.content)
         assertEquals("1", metadata.getValue("malId").jsonPrimitive.content)
-        assertEquals(listOf("Cowboy Bebop"), metadata.getValue("titles").jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(
+            listOf("Cowboy Bebop"),
+            metadata.getValue("titles").jsonArray.map {
+                it.jsonPrimitive.content
+            }
+        )
         assertEquals("1998", metadata.getValue("year").jsonPrimitive.content)
         assertEquals("TV", metadata.getValue("format").jsonPrimitive.content)
         assertEquals("1", payload.getValue("episode").jsonPrimitive.content)
@@ -111,7 +121,9 @@ class SourceProxyApiTest {
     fun sendsSecondEpisodeForBothAudioChoices() = runBlocking {
         for (audio in AudioPreference.entries) {
             val url = "https://media.example/${audio.name.lowercase()}-2.m3u8"
-            server.enqueue(MockResponse().setBody(streamResponse(audio = audio.name.lowercase(), url = url)))
+            server.enqueue(
+                MockResponse().setBody(streamResponse(audio = audio.name.lowercase(), url = url))
+            )
 
             val source = api.sources(anime, 2, audio, providerId = "anizone")
 
@@ -122,6 +134,26 @@ class SourceProxyApiTest {
             assertEquals(url, source.url)
             assertEquals(audio, source.audio)
         }
+    }
+
+    @Test
+    fun preservesSubtitleTypeAndAcceptsSoftsubAudio() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                streamResponse().replace(
+                    "\"audio\":\"sub\"",
+                    "\"audio\":\"sub\",\"subtitleType\":\"hardsub\""
+                )
+            )
+        )
+        server.enqueue(MockResponse().setBody(streamResponse(audio = "softsub")))
+
+        val hard = api.sources(anime, 1, AudioPreference.SUB, providerId = "anizone")
+        val soft = api.sources(anime, 1, AudioPreference.SUB, providerId = "anizone")
+
+        assertEquals(SubtitleType.HARD, hard.subtitleType)
+        assertEquals(SubtitleType.SOFT, soft.subtitleType)
+        assertEquals(AudioPreference.SUB, soft.audio)
     }
 
     @Test
@@ -157,7 +189,12 @@ class SourceProxyApiTest {
             }
         }
 
-        val source = api.sources(anime, 1, AudioPreference.SUB, excludeProviderIds = setOf("excluded"))
+        val source = api.sources(
+            anime,
+            1,
+            AudioPreference.SUB,
+            excludeProviderIds = setOf("excluded")
+        )
 
         assertEquals("proxy:anizone", source.provider)
         val requests = List(3) { server.takeRequest(1, TimeUnit.SECONDS)!! }
@@ -172,9 +209,17 @@ class SourceProxyApiTest {
         server.enqueue(MockResponse().setBody(streamResponse()))
         server.enqueue(MockResponse().setBody(streamResponse()))
 
-        val audio = runCatching { api.sources(anime, 1, AudioPreference.SUB, providerId = "anizone") }.exceptionOrNull()
+        val audio = runCatching {
+            api.sources(anime, 1, AudioPreference.SUB, providerId = "anizone")
+        }.exceptionOrNull()
         val excluded = runCatching {
-            api.sources(anime, 1, AudioPreference.SUB, providerId = "anizone", excludeProviderIds = setOf("anizone"))
+            api.sources(
+                anime,
+                1,
+                AudioPreference.SUB,
+                providerId = "anizone",
+                excludeProviderIds = setOf("anizone")
+            )
         }.exceptionOrNull()
         val pinned = runCatching {
             api.sources(anime, 1, AudioPreference.SUB, providerId = "other")
@@ -191,10 +236,14 @@ class SourceProxyApiTest {
         server.enqueue(MockResponse().setBody(streamResponse(kind = "embed")))
         server.enqueue(MockResponse().setBody(streamResponse(url = "javascript:bad")))
         server.enqueue(
-            MockResponse().setBody(streamResponse(kind = "progressive", url = "https://media.example/video.mp4"))
+            MockResponse().setBody(
+                streamResponse(kind = "progressive", url = "https://media.example/video.mp4")
+            )
         )
 
-        val embed = runCatching { api.sources(anime, 1, AudioPreference.SUB, providerId = "anizone") }.exceptionOrNull()
+        val embed = runCatching {
+            api.sources(anime, 1, AudioPreference.SUB, providerId = "anizone")
+        }.exceptionOrNull()
         val invalid = runCatching {
             api.sources(anime, 1, AudioPreference.SUB, providerId = "anizone")
         }.exceptionOrNull()
@@ -212,7 +261,9 @@ class SourceProxyApiTest {
                 """{"error":{"code":"EPISODE_NOT_FOUND","message":"The episode was not found","retryable":false}}"""
             )
         )
-        server.enqueue(MockResponse().setResponseCode(502).setBody("<html>private server details</html>"))
+        server.enqueue(
+            MockResponse().setResponseCode(502).setBody("<html>private server details</html>")
+        )
 
         val missing = runCatching {
             api.sources(anime, 1, AudioPreference.SUB, providerId = "anizone")
@@ -231,7 +282,10 @@ class SourceProxyApiTest {
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
         server.enqueue(MockResponse().setBody(streamResponse()))
 
-        val timedOut = sourceResult(1_000L) { api.sources(anime, 1, AudioPreference.SUB, providerId = "anizone") }
+        val timedOut =
+            sourceResult(1_000L) {
+                api.sources(anime, 1, AudioPreference.SUB, providerId = "anizone")
+            }
         val next = api.sources(anime, 1, AudioPreference.SUB, providerId = "anizone")
 
         assertFalse(timedOut.isSuccess)

@@ -7,6 +7,7 @@ import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.view.GestureDetector
+import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.webkit.WebChromeClient
@@ -100,6 +101,7 @@ import androidx.media3.ui.PlayerView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import com.skianime.app.AppContainer
+import com.skianime.app.R
 import com.skianime.app.isTelevision
 import com.skianime.app.data.Anime
 import com.skianime.app.data.AudioPreference
@@ -109,6 +111,7 @@ import com.skianime.app.data.ProbeState
 import com.skianime.app.data.SkipInterval
 import com.skianime.app.data.SourceStatus
 import com.skianime.app.data.Subtitle
+import com.skianime.app.data.SubtitleType
 import com.skianime.app.data.SOURCE_PROXY_USER_AGENT
 import com.skianime.app.data.mediaRelayUrl
 
@@ -141,6 +144,8 @@ fun PlayerScreen(
     var sources by remember { mutableStateOf<EpisodeSources?>(null) }
     var subtitles by remember { mutableStateOf<List<Subtitle>>(emptyList()) }
     var selectedSubtitle by remember { mutableStateOf<Subtitle?>(null) }
+    var subtitleTracksKnown by remember(animeId, episode) { mutableStateOf(false) }
+    var subtitleSelectionMade by remember(animeId, episode) { mutableStateOf(false) }
     var showSubtitleSheet by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -224,6 +229,8 @@ fun PlayerScreen(
             )
             container.diagnostics.record("Stream found: ${value.provider}, ${value.kind}")
             sources = value
+            subtitleTracksKnown = false
+            subtitleSelectionMade = false
             subtitles = value.subtitles
             selectedSubtitle = value.subtitles.firstOrNull { it.isDefault }
                 ?: value.subtitles.firstOrNull { it.language.startsWith("en", ignoreCase = true) }
@@ -333,6 +340,18 @@ fun PlayerScreen(
                         playbackSpeed = PLAYBACK_SPEEDS[speedIndex],
                         selectedVideoQualityId = selectedVideoQualityId,
                         onVideoQualitiesChanged = { videoQualities = it },
+                        onPlaybackOptions = { showControlsMenu = true },
+                        controlsLocked = showControlsMenu || showSourceSheet || showSubtitleSheet ||
+                            showQualitySheet || showSpeedSheet,
+                        onSubtitleTracksChanged = { available, known ->
+                            subtitles = available
+                            subtitleTracksKnown = known
+                            if (!subtitleSelectionMade) {
+                                selectedSubtitle = available.firstOrNull { it.isDefault }
+                                    ?: available.firstOrNull { it.language.startsWith("en", ignoreCase = true) }
+                                    ?: available.firstOrNull()
+                            }
+                        },
                         relayUrl = if (relayBypassed) "" else relayUrl,
                         relayToken = if (relayBypassed) "" else relayToken,
                         skipIntervals = skipIntervals,
@@ -486,7 +505,12 @@ fun PlayerScreen(
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
                         ) {
                             Text(
-                                text = actualAudio.label.uppercase(),
+                                text = playbackAudioLabel(
+                                    actualAudio,
+                                    sources?.subtitleType ?: SubtitleType.UNKNOWN,
+                                    subtitles.isNotEmpty(),
+                                    subtitleTracksKnown
+                                ),
                                 color = Color.White,
                                 style = MaterialTheme.typography.labelLarge,
                                 modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp)
@@ -543,7 +567,7 @@ fun PlayerScreen(
                                         }
                                     )
                                 }
-                                if (directPlayback && subtitles.isNotEmpty()) {
+                                if (directPlayback) {
                                     DropdownMenuItem(
                                         text = { Text("Subtitles") },
                                         onClick = {
@@ -607,7 +631,10 @@ fun PlayerScreen(
         SubtitleSheet(
             subtitles = subtitles,
             selected = selectedSubtitle,
+            subtitleType = sources?.subtitleType ?: SubtitleType.UNKNOWN,
+            tracksKnown = subtitleTracksKnown,
             onSelect = {
+                subtitleSelectionMade = true
                 selectedSubtitle = it
                 showSubtitleSheet = false
             },
@@ -646,21 +673,36 @@ fun OfflinePlayerScreen(
                 Button(onClick = onBack, modifier = Modifier.padding(top = 16.dp)) { Text("Back") }
             }
         } else {
+            var subtitles by remember(source) { mutableStateOf(source.subtitles) }
+            var selectedSubtitle by remember(source) { mutableStateOf(source.subtitles.firstOrNull { it.isDefault } ?: source.subtitles.firstOrNull()) }
+            var subtitleSelectionMade by remember(source) { mutableStateOf(false) }
+            var tracksKnown by remember(source) { mutableStateOf(false) }
+            var showSubtitles by remember(source) { mutableStateOf(false) }
             VideoPlayer(
                 sources = source,
-                selectedSubtitle = source.subtitles.firstOrNull { it.isDefault }
-                    ?: source.subtitles.firstOrNull(),
+                selectedSubtitle = selectedSubtitle,
                 playbackSpeed = 1f,
                 selectedVideoQualityId = null,
                 onVideoQualitiesChanged = {},
                 relayUrl = "",
                 relayToken = "",
-                skipIntervals = emptyList(),
+                skipIntervals = entry.skipIntervals,
                 autoSkipOpenings = autoSkipOpenings,
                 autoSkipEndings = autoSkipEndings,
                 resumePositionMs = container.watch.resumePosition(entry.anime.id, entry.episode),
                 restartToken = 0,
                 onControlsVisible = { controlsVisible = it },
+                onPlaybackOptions = { showSubtitles = true },
+                controlsLocked = showSubtitles,
+                onSubtitleTracksChanged = { available, known ->
+                    subtitles = available
+                    tracksKnown = known
+                    if (!subtitleSelectionMade) {
+                        selectedSubtitle = available.firstOrNull { it.isDefault }
+                            ?: available.firstOrNull { it.language.startsWith("en", ignoreCase = true) }
+                            ?: available.firstOrNull()
+                    }
+                },
                 onProgress = { position ->
                     container.watch.saveProgress(entry.anime, entry.episode, position)
                 },
@@ -670,6 +712,20 @@ fun OfflinePlayerScreen(
                 onError = { playbackError = it },
                 modifier = Modifier.fillMaxSize()
             )
+            if (showSubtitles) {
+                SubtitleSheet(
+                    subtitles = subtitles,
+                    selected = selectedSubtitle,
+                    subtitleType = source.subtitleType,
+                    tracksKnown = tracksKnown,
+                    onSelect = {
+                        subtitleSelectionMade = true
+                        selectedSubtitle = it
+                        showSubtitles = false
+                    },
+                    onDismiss = { showSubtitles = false }
+                )
+            }
             if (controlsVisible) {
                 Row(
                     modifier = Modifier
@@ -778,6 +834,9 @@ private fun VideoPlayer(
     onProgress: (Long) -> Unit,
     onFinished: () -> Unit,
     onError: (String) -> Unit,
+    onPlaybackOptions: (() -> Unit)? = null,
+    controlsLocked: Boolean = false,
+    onSubtitleTracksChanged: (List<Subtitle>, Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -803,6 +862,8 @@ private fun VideoPlayer(
             .setTargetBufferBytes(targetBufferBytes)
             .build()
         ExoPlayer.Builder(context, renderers)
+            .setSeekBackIncrementMs(RemotePlayerView.SEEK_INCREMENT_MS)
+            .setSeekForwardIncrementMs(RemotePlayerView.SEEK_INCREMENT_MS)
             .setLoadControl(loadControl)
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -816,6 +877,8 @@ private fun VideoPlayer(
             }
     }
     var tracksVersion by remember { mutableIntStateOf(0) }
+    var nativeView by remember { mutableStateOf<RemotePlayerView?>(null) }
+    var nativeControlsVisible by remember { mutableStateOf(true) }
     var renderedFrame by remember { mutableStateOf(false) }
     var failureReported by remember { mutableStateOf(false) }
     var activeSkip by remember(sources) { mutableStateOf<SkipInterval?>(null) }
@@ -829,12 +892,17 @@ private fun VideoPlayer(
     val currentOnVideoQualitiesChanged by rememberUpdatedState(onVideoQualitiesChanged)
     val currentSources by rememberUpdatedState(sources)
     val currentOnControlsVisible by rememberUpdatedState(onControlsVisible)
+    val currentOnSubtitleTracksChanged by rememberUpdatedState(onSubtitleTracksChanged)
 
     DisposableEffect(Unit) {
         val listener = object : Player.Listener {
             override fun onTracksChanged(tracks: Tracks) {
                 tracksVersion++
                 currentOnVideoQualitiesChanged(videoQualityOptions(tracks))
+                currentOnSubtitleTracksChanged(
+                    playbackSubtitles(tracks, currentSources.subtitles),
+                    tracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
+                )
                 if (!failureReported && tracks.groups.isNotEmpty() &&
                     exoPlayer.playbackState == Player.STATE_READY &&
                     currentSources.kind != PlaybackKind.EMBED &&
@@ -862,6 +930,7 @@ private fun VideoPlayer(
         exoPlayer.addListener(listener)
         onDispose {
             exoPlayer.removeListener(listener)
+            nativeView?.player = null
             if (exoPlayer.playbackState != Player.STATE_ENDED) {
                 currentOnProgress(exoPlayer.currentPosition)
             }
@@ -878,23 +947,19 @@ private fun VideoPlayer(
     LaunchedEffect(Unit) {
         while (true) {
             delay(5000)
-            if (exoPlayer.isPlaying) onProgress(exoPlayer.currentPosition)
+            if (exoPlayer.isPlaying) currentOnProgress(exoPlayer.currentPosition)
         }
     }
 
     LaunchedEffect(sources, skipIntervals, autoSkipOpenings, autoSkipEndings, skippedSegments) {
         while (true) {
             delay(250)
-            if (!exoPlayer.isPlaying) {
-                activeSkip = null
-                continue
-            }
             val currentSeconds = exoPlayer.currentPosition / 1000.0
             val interval = skipIntervals.firstOrNull { candidate ->
                 currentSeconds >= candidate.startSeconds && currentSeconds < candidate.endSeconds
             }
             activeSkip = interval
-            if (interval == null) continue
+            if (interval == null || !exoPlayer.isPlaying) continue
             val key = "${interval.type}:${interval.startSeconds}"
             val enabled = when (interval.type) {
                 "op" -> autoSkipOpenings
@@ -1008,7 +1073,8 @@ private fun VideoPlayer(
     Box(modifier = modifier) {
         AndroidView(
             factory = { ctx ->
-                PlayerView(ctx).apply {
+                (LayoutInflater.from(ctx).inflate(R.layout.playback_view, null) as RemotePlayerView).apply {
+                    nativeView = this
                     val gestures = GestureDetector(
                         ctx,
                         object : GestureDetector.SimpleOnGestureListener() {
@@ -1051,6 +1117,8 @@ private fun VideoPlayer(
                     useController = true
                     keepScreenOn = true
                     setShowSubtitleButton(false)
+                    setShowRewindButton(true)
+                    setShowFastForwardButton(true)
                     setShowNextButton(false)
                     setShowPreviousButton(false)
                     setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
@@ -1059,15 +1127,54 @@ private fun VideoPlayer(
                     controllerHideOnTouch = true
                     setControllerVisibilityListener(
                         PlayerView.ControllerVisibilityListener { visibility ->
+                            nativeControlsVisible = visibility == View.VISIBLE
                             currentOnControlsVisible(visibility == View.VISIBLE)
                         }
                     )
                 }
             },
+            update = { view ->
+                val timeout = if (controlsLocked) 0 else 4000
+                if (view.controllerShowTimeoutMs != timeout) view.controllerShowTimeoutMs = timeout
+                if (controlsLocked && !view.isControllerFullyVisible) view.showController()
+                view.setSkipIntervals(skipIntervals)
+                view.setActiveSkip(activeSkip?.takeUnless { "${it.type}:${it.startSeconds}" in skippedSegments })
+                view.onOptions = { onPlaybackOptions?.invoke() }
+                view.findViewById<View>(R.id.playback_options)?.visibility =
+                    if (onPlaybackOptions == null) View.GONE else View.VISIBLE
+                view.onSeek = { direction ->
+                    seekDirection = direction
+                    seekCueToken++
+                }
+                view.onSkipSegment = {
+                    val interval = activeSkip
+                    if (interval != null) {
+                        skippedSegments = skippedSegments + "${interval.type}:${interval.startSeconds}"
+                        exoPlayer.seekTo((interval.endSeconds * 1000).toLong())
+                        activeSkip = null
+                    }
+                    interval != null
+                }
+            },
             modifier = Modifier.fillMaxSize()
         )
 
-        activeSkip?.let { interval ->
+        if (nativeControlsVisible && skipIntervals.isNotEmpty()) {
+            Row(
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 24.dp, bottom = 96.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                skipIntervals.forEach { interval ->
+                    Text(
+                        text = "${if (interval.type == "op") "Intro" else "Outro"} ${skipTime(interval.startSeconds)}-${skipTime(interval.endSeconds)}",
+                        color = Color(if (interval.type == "op") SkipTimeBar.INTRO_COLOR else SkipTimeBar.OUTRO_COLOR),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
+        }
+
+        activeSkip?.takeUnless { context.isTelevision() }?.let { interval ->
             val skipKey = "${interval.type}:${interval.startSeconds}"
             if (skipKey !in skippedSegments) {
                 Button(
@@ -1101,7 +1208,10 @@ private fun VideoPlayer(
                 contentColor = Color.White
             ) {
                 Text(
-                    text = if (holdFastForward) "2x" else if (seekDirection > 0) "+5 sec" else "−5 sec",
+                    text = if (holdFastForward) "2x" else {
+                        val seconds = if (context.isTelevision()) 10 else 5
+                        if (seekDirection > 0) "+$seconds sec" else "-$seconds sec"
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
                 )
@@ -1200,38 +1310,6 @@ private fun applyAudioSelection(player: ExoPlayer, audio: AudioPreference?) {
         builder.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, matchedIndex))
     } else {
         builder.setPreferredAudioLanguage(preferred.first())
-    }
-    player.trackSelectionParameters = builder.build()
-}
-
-private fun applySubtitleSelection(
-    player: ExoPlayer,
-    subtitles: List<Subtitle>,
-    selected: Subtitle?
-) {
-    val builder = player.trackSelectionParameters.buildUpon()
-        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-
-    if (selected == null) {
-        builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-        player.trackSelectionParameters = builder.build()
-        return
-    }
-
-    builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-    val id = "sub-${subtitles.indexOf(selected)}"
-    val group = player.currentTracks.groups.firstOrNull { candidate ->
-        candidate.type == C.TRACK_TYPE_TEXT &&
-            (0 until candidate.length).any { index ->
-                val format = candidate.getTrackFormat(index)
-                format.id == id || format.label == selected.label
-            }
-    }
-
-    if (group != null) {
-        builder.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0))
-    } else {
-        builder.setPreferredTextLanguage(selected.language)
     }
     player.trackSelectionParameters = builder.build()
 }
@@ -1445,6 +1523,8 @@ private fun SourceRow(status: SourceStatus, playing: Boolean, onClick: () -> Uni
 private fun SubtitleSheet(
     subtitles: List<Subtitle>,
     selected: Subtitle?,
+    subtitleType: SubtitleType,
+    tracksKnown: Boolean,
     onSelect: (Subtitle?) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1463,8 +1543,18 @@ private fun SubtitleSheet(
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
             )
-            SubtitleRow("Off", detail = "No captions", selected = selected == null) {
-                onSelect(null)
+            val label = playbackAudioLabel(AudioPreference.SUB, subtitleType, subtitles.isNotEmpty(), tracksKnown)
+            Text(label, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            if (subtitles.isNotEmpty()) {
+                SubtitleRow("Off", detail = "Disable soft subtitles", selected = selected == null) {
+                    onSelect(null)
+                }
+            }
+            if (subtitles.isEmpty() && label.endsWith(SubtitleType.HARD.label)) {
+                Text(
+                    "Hardsubs are part of the video and cannot be switched off.",
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
+                )
             }
             subtitles.forEach { subtitle ->
                 val label = subtitle.label.ifBlank { subtitle.language }
@@ -1569,6 +1659,11 @@ private fun EmbedPlayer(
 
 private fun speedLabel(speed: Float): String =
     if (speed == speed.toInt().toFloat()) "${speed.toInt()}x" else "${speed}x"
+
+private fun skipTime(seconds: Double): String {
+    val total = seconds.toLong().coerceAtLeast(0)
+    return "${total / 60}:${(total % 60).toString().padStart(2, '0')}"
+}
 
 private fun subtitleMime(subtitle: Subtitle): String {
     val format = subtitle.format?.lowercase()

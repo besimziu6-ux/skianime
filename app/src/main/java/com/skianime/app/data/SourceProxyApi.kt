@@ -133,7 +133,7 @@ class SourceProxyApi(private val client: OkHttpClient, baseUrl: String = SOURCE_
         }
         val stream = response.stream
         val actualAudio = when (stream.audio.lowercase()) {
-            "sub" -> AudioPreference.SUB
+            "sub", "hardsub", "softsub" -> AudioPreference.SUB
             "dub" -> AudioPreference.DUB
             else -> throw IOException("Source server did not identify the audio")
         }
@@ -156,7 +156,9 @@ class SourceProxyApi(private val client: OkHttpClient, baseUrl: String = SOURCE_
             subtitles = stream.subtitles.mapNotNull { it.toSubtitle() },
             kind = kind,
             audio = actualAudio,
-            provider = key
+            provider = key,
+            subtitleType = subtitleType(stream.subtitleType).takeUnless { it == SubtitleType.UNKNOWN }
+                ?: subtitleType(stream.audio)
         )
     }
 
@@ -242,7 +244,8 @@ private data class ProxyStream(
     val kind: String,
     val audio: String,
     val qualities: List<String> = emptyList(),
-    val subtitles: List<ResolvedSubtitle> = emptyList()
+    val subtitles: List<ResolvedSubtitle> = emptyList(),
+    val subtitleType: String? = null
 )
 
 @Serializable

@@ -1,0 +1,155 @@
+package com.skianime.app.ui
+
+import android.content.Context
+import android.util.AttributeSet
+import android.view.KeyEvent
+import android.view.View
+import android.widget.Button
+import androidx.annotation.OptIn
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
+import androidx.media3.ui.PlayerView
+import com.skianime.app.R
+import com.skianime.app.data.SkipInterval
+import com.skianime.app.isTelevision
+
+@OptIn(UnstableApi::class)
+internal class RemotePlayerView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null
+) : PlayerView(context, attrs) {
+    var onOptions: () -> Unit = {}
+    var onSeek: (Int) -> Unit = {}
+    var onSkipSegment: () -> Boolean = { false }
+    private val isTv = context.isTelevision()
+    private val handledKeys = mutableSetOf<Int>()
+
+    init {
+        isFocusable = true
+        isFocusableInTouchMode = true
+        setControllerAnimationEnabled(false)
+        findViewById<View>(R.id.playback_options)?.setOnClickListener { onOptions() }
+        findViewById<View>(R.id.skip_segment)?.setOnClickListener { onSkipSegment() }
+        findViewById<SkipTimeBar>(
+            androidx.media3.ui.R.id.exo_progress
+        )?.setKeyTimeIncrement(SEEK_INCREMENT_MS)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (isTv) {
+            showController()
+            descendantFocusability = FOCUS_BEFORE_DESCENDANTS
+            requestFocus()
+        }
+    }
+
+    fun setSkipIntervals(intervals: List<SkipInterval>) {
+        findViewById<SkipTimeBar>(androidx.media3.ui.R.id.exo_progress)?.setSkipIntervals(intervals)
+    }
+
+    fun setActiveSkip(interval: SkipInterval?) {
+        val button = findViewById<Button>(R.id.skip_segment) ?: return
+        if (interval == null && button.hasFocus()) {
+            findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.requestFocus()
+        }
+        button.visibility = if (interval == null) View.GONE else View.VISIBLE
+        button.setText(if (interval?.type == "op") R.string.skip_opening else R.string.skip_ending)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (!isTv) return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_UP && handledKeys.remove(event.keyCode)) return true
+        if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
+        if (!handleRemoteKey(event)) return super.dispatchKeyEvent(event)
+        handledKeys += event.keyCode
+        return true
+    }
+
+    private fun handleRemoteKey(event: KeyEvent): Boolean {
+        val current = player ?: return false
+        val progressFocused = findFocus()?.id == androidx.media3.ui.R.id.exo_progress
+        val directControl = !isControllerFullyVisible || isFocused || progressFocused
+        return when (event.keyCode) {
+            KeyEvent.KEYCODE_MEDIA_REWIND -> seek(current, -1)
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> seek(current, 1)
+            KeyEvent.KEYCODE_DPAD_LEFT -> directControl && seek(current, -1)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> directControl && seek(current, 1)
+            KeyEvent.KEYCODE_DPAD_UP -> focusVertically(down = false)
+            KeyEvent.KEYCODE_DPAD_DOWN -> focusVertically(down = true)
+            else -> handlePlaybackKey(event, current, directControl)
+        }
+    }
+
+    private fun handlePlaybackKey(event: KeyEvent, current: Player, directControl: Boolean): Boolean =
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                if (directControl) {
+                    if (event.repeatCount == 0) Util.handlePlayPauseButtonAction(current)
+                    showController()
+                    requestFocus()
+                }
+                directControl
+            }
+            KeyEvent.KEYCODE_MENU -> {
+                showController()
+                if (event.repeatCount == 0) onOptions()
+                true
+            }
+            KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_BUTTON_R1 -> {
+                event.repeatCount == 0 && onSkipSegment()
+            }
+            KeyEvent.KEYCODE_BACK -> {
+                val visible = isControllerFullyVisible
+                if (visible) {
+                    hideController()
+                    requestFocus()
+                }
+                visible
+            }
+            else -> false
+        }
+
+    private fun focusVertically(down: Boolean): Boolean {
+        val focused = findFocus()?.id
+        val target = when {
+            down && focused == androidx.media3.ui.R.id.exo_progress -> {
+                val skipVisible = findViewById<View>(R.id.skip_segment)?.visibility == View.VISIBLE
+                if (skipVisible) R.id.skip_segment else R.id.playback_options
+            }
+            down || focused == R.id.playback_options || focused == R.id.skip_segment -> {
+                androidx.media3.ui.R.id.exo_progress
+            }
+            else -> androidx.media3.ui.R.id.exo_play_pause
+        }
+        return focusControl(target)
+    }
+
+    private fun focusControl(id: Int): Boolean {
+        showController()
+        val target = findViewById<View>(id)
+        if (target?.visibility == View.VISIBLE &&
+            target.isEnabled
+        ) {
+            target.requestFocus()
+        } else {
+            requestFocus()
+        }
+        return true
+    }
+
+    private fun seek(current: Player, direction: Int): Boolean {
+        if (!current.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) return false
+        val target = (current.currentPosition + direction * SEEK_INCREMENT_MS).coerceAtLeast(0)
+        current.seekTo(if (current.duration > 0) target.coerceAtMost(current.duration) else target)
+        showController()
+        findViewById<View>(androidx.media3.ui.R.id.exo_progress)?.requestFocus()
+        onSeek(direction)
+        return true
+    }
+
+    companion object {
+        const val SEEK_INCREMENT_MS = 10_000L
+    }
+}

@@ -6,7 +6,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.documentfile.provider.DocumentFile
@@ -70,7 +69,7 @@ object EpisodeDownloads {
         val entry = store.get(id) ?: return@withContext
         if (entry.state == DownloadState.RUNNING || entry.state == DownloadState.QUEUED) return@withContext
         entry.directoryUri?.let {
-            val directory = DocumentFile.fromSingleUri(context, Uri.parse(it))
+            val directory = downloadDirectory(context, it)
             if (directory != null && directory.exists() && !directory.delete()) {
                 throw IOException("Could not remove downloaded files")
             }
@@ -94,13 +93,13 @@ class EpisodeDownloadWorker(context: Context, params: WorkerParameters) : Corout
             withContext(Dispatchers.IO) {
                 withSourceRequests {
                     entry.directoryUri?.let { old ->
-                        val file = DocumentFile.fromSingleUri(applicationContext, Uri.parse(old))
+                        val file = downloadDirectory(applicationContext, old)
                         file?.delete()
                     }
                     store.update(downloadId) {
                         it.copy(state = DownloadState.RUNNING, progress = 0, bytes = 0, source = null, message = null)
                     }
-                    val root = DocumentFile.fromTreeUri(applicationContext, Uri.parse(entry.folderUri))
+                    val root = downloadDirectory(applicationContext, entry.folderUri, tree = true)
                         ?.takeIf { it.isDirectory && it.canWrite() }
                         ?: throw IOException("Choose a writable download folder in Settings")
                     val name = entry.anime.displayTitle.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ")
@@ -129,9 +128,18 @@ class EpisodeDownloadWorker(context: Context, params: WorkerParameters) : Corout
                         setProgress(workDataOf("progress" to percent, "bytes" to bytes))
                     }
                     val local = saver.save(source, entry.quality)
+                    val intervals = sourceResult(3_000L) {
+                        container.aniSkip.episode(entry.anime.idMal, entry.episode)
+                    }.getOrDefault(emptyList())
                     currentCoroutineContext().ensureActive()
                     store.update(downloadId) {
-                        it.copy(state = DownloadState.COMPLETE, progress = 100, source = local, provider = source.provider)
+                        it.copy(
+                            state = DownloadState.COMPLETE,
+                            progress = 100,
+                            source = local,
+                            provider = source.provider,
+                            skipIntervals = intervals
+                        )
                     }
                     succeeded = true
                 }

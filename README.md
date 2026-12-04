@@ -31,6 +31,9 @@ Episode playback and downloads first resolve sources through `https://api.banime
 - Built-in media relay for playlists, segments, and byte-range requests, with direct fallback
 - Video quality selection when a stream provides multiple resolutions
 - Double-tap five-second seeking and right-side press-and-hold 2x playback
+- TV remote seeking in ten-second steps, play/pause, and focusable skip and Options controls
+- Hardsub/Softsub labels and selection of embedded or external subtitle tracks
+- Intro and outro ranges drawn on the playback timeline when AniSkip timings are available
 - Sub and dub switching from the player or Settings
 - Automatic fallback to the next source when playback errors or never starts
 - Update checks against GitHub releases, with download and install from Settings
@@ -44,6 +47,7 @@ Episode playback and downloads first resolve sources through `https://api.banime
 - Subtitle picker with an off switch, defaulting to the English track
 - Navigation rail on tablets and an Android TV launcher entry with remote-friendly focus
 - Watch-data export and import, so a reinstall does not lose progress
+- A download folder option for TVs without a system file picker
 
 ## Build
 
@@ -86,6 +90,12 @@ If the source server fails, the app tries its eight native providers with at mos
 123Anime episode IDs come from the matching episode's `data-base` and `data-id` in `/ajax/film/sv`. Guessing a path such as `<slug>/1/2` returns episode 1 even when episode 2 was requested. A missing episode or failed episode list makes the provider fail so another source can be tried.
 
 Streams play through ExoPlayer. The media relay URL is built as `/api/proxy?url=<encoded stream.url>&referer=<encoded stream.pageUrl>`, preserving signed query parameters. Subtitles use the same relay and headers. If the relay fails, playback retries the original media URL directly with the provider page as `Referer`. For native fallback sources, `EmbedResolver` can extract direct HLS or MP4 from player pages; unresolved browser pages can use an in-app WebView on non-TV devices.
+
+On TV, the player takes remote focus when it opens. Left/Right seek ten seconds while the video or timeline has focus, and OK toggles play/pause. Up/Down move between the timeline and buttons. The remote's rewind/fast-forward keys also seek, and Menu opens playback options. The skip button is available during an opening or ending; the remote's Next key also skips an active segment. Intro ranges are cyan and outro ranges are purple, independent of automatic skipping.
+
+The Sub badge identifies Hardsub or Softsub using provider metadata and the stream's caption tracks. Embedded captions are selectable in the subtitle menu. Before a stream's tracks have loaded, an unknown type stays unreported. A Sub stream with no separate caption track after discovery is labelled Hardsub.
+
+The download folder chooser on TV includes an app folder and an option to browse through the system picker. Devices without a working picker can save to the app folder. Its files remain available for offline playback and can be removed from Downloads; uninstalling Skianime removes that folder.
 
 The audio preference is stored locally and can be changed from the player or Settings. When a source only has one audio track, the player keeps it and the button still lets you ask for the other, which triggers a reload with the fallback order for that audio.
 

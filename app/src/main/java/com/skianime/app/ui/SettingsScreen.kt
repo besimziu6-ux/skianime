@@ -1,6 +1,5 @@
 package com.skianime.app.ui
 
-import android.content.Intent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Build
@@ -133,18 +132,7 @@ fun SettingsScreen(container: AppContainer, onOfflinePlay: (String) -> Unit = {}
         }
     }
 
-    val downloadFolderPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            context.contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            )
-        }
-        container.settings.setDownloadFolderUri(uri.toString())
-    }
+    val pickDownloadFolder = rememberDownloadFolderPicker(container.settings::setDownloadFolderUri)
 
     fun checkForUpdates(manual: Boolean) {
         if (updateChecking || updateDownloading) return
@@ -366,16 +354,16 @@ fun SettingsScreen(container: AppContainer, onOfflinePlay: (String) -> Unit = {}
 
             SettingsSection("Downloads") {
                 Text(
-                    if (downloadFolderUri.isBlank()) {
-                        "Choose a folder when you download an episode. Downloads run through Android's background task manager."
-                    } else {
-                        "A download folder is saved on this device."
+                    when {
+                        downloadFolderUri.isBlank() -> "Choose a folder when you download an episode. Downloads run in the background."
+                        downloadFolderUri.startsWith("file:") -> "Downloads use the app folder on this device."
+                        else -> "A download folder is saved on this device."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Button(
-                    onClick = { downloadFolderPicker.launch(null) },
+                    onClick = pickDownloadFolder,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(if (downloadFolderUri.isBlank()) "Choose download folder" else "Change download folder")
