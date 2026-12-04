@@ -538,6 +538,15 @@ fun PlayerScreen(
                                 onDismissRequest = { showControlsMenu = false }
                             ) {
                                 DropdownMenuItem(
+                                    text = { Text(if (audioPreference == AudioPreference.SUB) "Switch to Dub" else "Switch to Sub") },
+                                    onClick = {
+                                        showControlsMenu = false
+                                        container.settings.setAudioPreference(
+                                            if (audioPreference == AudioPreference.SUB) AudioPreference.DUB else AudioPreference.SUB
+                                        )
+                                    }
+                                )
+                                DropdownMenuItem(
                                     text = { Text("Sources") },
                                     onClick = {
                                         showControlsMenu = false
