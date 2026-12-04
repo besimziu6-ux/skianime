@@ -85,12 +85,7 @@ internal class RemotePlayerView @JvmOverloads constructor(
     private fun handlePlaybackKey(event: KeyEvent, current: Player, directControl: Boolean): Boolean =
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                if (directControl) {
-                    if (event.repeatCount == 0) Util.handlePlayPauseButtonAction(current)
-                    showController()
-                    requestFocus()
-                }
-                directControl
+                activateControl(event, current, directControl)
             }
             KeyEvent.KEYCODE_MENU -> {
                 showController()
@@ -110,6 +105,19 @@ internal class RemotePlayerView @JvmOverloads constructor(
             }
             else -> false
         }
+
+    private fun activateControl(event: KeyEvent, current: Player, directControl: Boolean): Boolean {
+        if (directControl) {
+            if (event.repeatCount == 0) Util.handlePlayPauseButtonAction(current)
+            showController()
+            requestFocus()
+            return true
+        }
+        val focused = findFocus() ?: return false
+        if (!focused.isEnabled || !focused.isClickable) return false
+        if (event.repeatCount == 0) focused.performClick()
+        return true
+    }
 
     private fun focusVertically(down: Boolean): Boolean {
         val focused = findFocus()?.id

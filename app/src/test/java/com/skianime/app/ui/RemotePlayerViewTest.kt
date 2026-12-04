@@ -141,6 +141,9 @@ class RemotePlayerViewTest {
         assertEquals(2, skipped)
         view.setActiveSkip(null)
         assertEquals(View.GONE, skip.visibility)
+        assertTrue(view.findViewById<View>(R.id.playback_options).requestFocus())
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(2, options)
     }
 
     @Test
