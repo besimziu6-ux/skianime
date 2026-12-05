@@ -74,7 +74,7 @@ class MalApi(
         if (session.accessToken != rejectedToken) return@withLock session.accessToken
         if (session.refreshToken.isBlank()) throw IOException("MyAnimeList session expired. Reconnect in Settings.")
         val renewed = tokens.refresh(session.refreshToken).copy(userName = session.userName)
-        if (!settings.accounts.saveIfCurrent(TrackService.MAL, snapshot.version, renewed)) {
+        if (!settings.accounts.renewIfCurrent(snapshot.version, session.accessToken, renewed)) {
             throw IOException("The MyAnimeList connection changed. Try again from Settings.")
         }
         renewed.accessToken

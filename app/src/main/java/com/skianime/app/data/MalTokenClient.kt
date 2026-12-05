@@ -51,7 +51,8 @@ class MalTokenClient(
                         ?: throw IOException("MyAnimeList returned an invalid token lifetime.")
                     AccountSession(
                         accessToken = validAccessToken(json.getString("access_token")),
-                        refreshToken = json.optString("refresh_token").takeIf { it.isNotBlank() }?.let(::validAccessToken).orEmpty(),
+                        refreshToken = if (json.isNull("refresh_token")) "" else
+                            json.optString("refresh_token").takeIf { it.isNotBlank() }?.let(::validAccessToken).orEmpty(),
                         expiresAt = now() + lifetime * 1000
                     )
                 } catch (_: JSONException) {

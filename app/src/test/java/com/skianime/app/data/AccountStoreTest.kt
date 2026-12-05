@@ -89,6 +89,19 @@ class AccountStoreTest {
     }
 
     @Test
+    fun backgroundRefreshPreservesPendingBrowserSignIn() {
+        val accounts = testAccounts(context)
+        accounts.save(TrackService.MAL, AccountSession("old", "refresh"))
+        accounts.begin(PendingLogin(TrackService.MAL, "expected", "verifier", 1000))
+        val snapshot = accounts.snapshot(TrackService.MAL)
+
+        assertTrue(accounts.renewIfCurrent(snapshot.version, "old", AccountSession("renewed", "rotated")))
+        val login = accounts.consumeLogin(TrackService.MAL, "expected", 2000)
+        assertTrue(accounts.saveIfCurrent(TrackService.MAL, login.version, AccountSession("browser-account")))
+        assertEquals("browser-account", accounts.session(TrackService.MAL)?.accessToken)
+    }
+
+    @Test
     fun tamperedCiphertextRequiresReconnection() {
         testAccounts(context).save(TrackService.MAL, AccountSession("secret"))
         val file = File(context.noBackupFilesDir, "accounts.enc")

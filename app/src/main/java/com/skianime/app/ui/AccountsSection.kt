@@ -51,7 +51,8 @@ internal fun AccountsSection(container: AppContainer) {
                 Text(
                     when {
                         session == null -> "Not connected"
-                        session.expiresAt > 0 && session.expiresAt <= System.currentTimeMillis() -> "Session expired. Reconnect your account."
+                        session.expiresAt > 0 && session.expiresAt <= System.currentTimeMillis() && session.refreshToken.isBlank() ->
+                            "Session expired. Reconnect your account."
                         session.userName.isNotBlank() -> "Connected as ${session.userName}"
                         else -> "Connected"
                     },

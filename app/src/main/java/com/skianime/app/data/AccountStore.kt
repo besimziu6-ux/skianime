@@ -84,6 +84,16 @@ class AccountStore(context: Context, private val vault: AccountVault = AccountVa
     }
 
     @Synchronized
+    internal fun renewIfCurrent(version: Long, previousToken: String, renewed: AccountSession): Boolean {
+        if (versions.getValue(TrackService.MAL) != version || session(TrackService.MAL)?.accessToken != previousToken) return false
+        val updated = _sessions.value + (TrackService.MAL to renewed)
+        // A background refresh must preserve a browser sign-in already in progress.
+        persist(updated, pending)
+        publish(updated)
+        return true
+    }
+
+    @Synchronized
     internal fun begin(login: PendingLogin) {
         persist(_sessions.value, login)
         pending?.service?.takeIf { it != login.service }?.let { versions[it] = versions.getValue(it) + 1 }
@@ -170,21 +180,18 @@ class AccountStore(context: Context, private val vault: AccountVault = AccountVa
 class AccountVault(context: Context, private val key: () -> SecretKey = ::accountKey) {
     private val file = AtomicFile(File(context.noBackupFilesDir, "accounts.enc"))
 
-    internal fun read(): JSONObject {
-        if (!file.baseFile.exists()) return JSONObject()
-        return try {
-            val bytes = file.openRead().use { it.readBytes() }
-            if (bytes.size < 29) throw IOException("Invalid account storage")
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
-            JSONObject(String(cipher.doFinal(bytes.copyOfRange(12, bytes.size)), Charsets.UTF_8))
-        } catch (_: GeneralSecurityException) {
-            reset()
-        } catch (_: IOException) {
-            reset()
-        } catch (_: JSONException) {
-            reset()
-        }
+    internal fun read(): JSONObject = try {
+        val bytes = file.openRead().use { it.readBytes() }
+        if (bytes.size < 29) throw IOException("Invalid account storage")
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
+        JSONObject(String(cipher.doFinal(bytes.copyOfRange(12, bytes.size)), Charsets.UTF_8))
+    } catch (_: GeneralSecurityException) {
+        reset()
+    } catch (_: IOException) {
+        reset()
+    } catch (_: JSONException) {
+        reset()
     }
 
     internal fun write(json: JSONObject) {

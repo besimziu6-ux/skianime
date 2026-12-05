@@ -3,6 +3,7 @@ package com.skianime.app.data
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -155,7 +156,8 @@ class AccountOAuthTest {
         for (callback in listOf(ANILIST_REDIRECT, MAL_REDIRECT)) {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(callback)).addCategory(Intent.CATEGORY_BROWSABLE)
             val activities = context.packageManager.queryIntentActivities(intent, 0)
-            assertTrue(callback, activities.any { it.activityInfo.name == "com.skianime.app.MainActivity" })
+            val activity = activities.firstOrNull { it.activityInfo.name == "com.skianime.app.MainActivity" }?.activityInfo
+            assertEquals(callback, ActivityInfo.LAUNCH_SINGLE_TASK, activity?.launchMode)
         }
     }
 }
