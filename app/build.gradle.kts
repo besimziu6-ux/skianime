@@ -15,8 +15,8 @@ android {
         applicationId = "com.skianime.app"
         minSdk = 25
         targetSdk = 36
-        versionCode = 27
-        versionName = "0.9.18"
+        versionCode = 28
+        versionName = "0.9.19"
 
         ndk {
             // Keep 32-bit devices installable alongside 64-bit ones.

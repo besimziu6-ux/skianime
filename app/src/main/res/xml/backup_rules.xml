@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Older versions stored account tokens with general settings. -->
+    <exclude domain="sharedpref" path="skianime_settings.xml" />
+</full-backup-content>

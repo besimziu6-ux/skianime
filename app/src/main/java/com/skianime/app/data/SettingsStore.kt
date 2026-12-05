@@ -11,7 +11,7 @@ enum class ThemeMode(val label: String) {
     DARK("Dark")
 }
 
-class SettingsStore(context: Context) {
+class SettingsStore(context: Context, val accounts: AccountStore = AccountStore(context)) {
     private val prefs =
         context.applicationContext.getSharedPreferences("skianime_settings", Context.MODE_PRIVATE)
     private val savedRelayUrl = prefs.getString(KEY_RELAY_URL, "").orEmpty()
@@ -19,10 +19,6 @@ class SettingsStore(context: Context) {
     private val activeRelayUrl = savedRelayUrl.takeIf { it.isNotBlank() && !retiredRelay }
         ?: DEFAULT_RELAY_URL
 
-    private val _anilistToken = MutableStateFlow(prefs.getString(KEY_ANILIST, "").orEmpty())
-    private val _malToken = MutableStateFlow(prefs.getString(KEY_MAL, "").orEmpty())
-    private val _anilistUser = MutableStateFlow(prefs.getString(KEY_ANILIST_USER, "").orEmpty())
-    private val _malUser = MutableStateFlow(prefs.getString(KEY_MAL_USER, "").orEmpty())
     private val _notificationsEnabled =
         MutableStateFlow(prefs.getBoolean(KEY_NOTIFICATIONS, true))
     private val _themeMode = MutableStateFlow(
@@ -47,10 +43,10 @@ class SettingsStore(context: Context) {
         MutableStateFlow(prefs.getString(KEY_DOWNLOAD_FOLDER, "").orEmpty())
     private val _searchHistory = MutableStateFlow(loadSearchHistory())
 
-    val anilistToken: StateFlow<String> = _anilistToken.asStateFlow()
-    val malToken: StateFlow<String> = _malToken.asStateFlow()
-    val anilistUser: StateFlow<String> = _anilistUser.asStateFlow()
-    val malUser: StateFlow<String> = _malUser.asStateFlow()
+    val anilistToken: StateFlow<String> = accounts.anilistToken
+    val malToken: StateFlow<String> = accounts.malToken
+    val anilistUser: StateFlow<String> = accounts.anilistUser
+    val malUser: StateFlow<String> = accounts.malUser
     val notificationsEnabled: StateFlow<Boolean> = _notificationsEnabled.asStateFlow()
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
     val dynamicColor: StateFlow<Boolean> = _dynamicColor.asStateFlow()
@@ -63,29 +59,10 @@ class SettingsStore(context: Context) {
     val searchHistory: StateFlow<List<String>> = _searchHistory.asStateFlow()
 
     init {
+        accounts.migrateLegacy(prefs)
         if (retiredRelay) {
             prefs.edit().remove(KEY_RELAY_URL).remove(KEY_RELAY_TOKEN).apply()
         }
-    }
-
-    fun setAnilistToken(value: String) {
-        prefs.edit().putString(KEY_ANILIST, value).apply()
-        _anilistToken.value = value
-    }
-
-    fun setMalToken(value: String) {
-        prefs.edit().putString(KEY_MAL, value).apply()
-        _malToken.value = value
-    }
-
-    fun setAnilistUser(value: String) {
-        prefs.edit().putString(KEY_ANILIST_USER, value).apply()
-        _anilistUser.value = value
-    }
-
-    fun setMalUser(value: String) {
-        prefs.edit().putString(KEY_MAL_USER, value).apply()
-        _malUser.value = value
     }
 
     fun setNotificationsEnabled(value: Boolean) {
@@ -160,10 +137,6 @@ class SettingsStore(context: Context) {
             .orEmpty()
 
     private companion object {
-        const val KEY_ANILIST = "anilist_token"
-        const val KEY_MAL = "mal_token"
-        const val KEY_ANILIST_USER = "anilist_user"
-        const val KEY_MAL_USER = "mal_user"
         const val KEY_NOTIFICATIONS = "notifications_enabled"
         const val KEY_THEME = "theme_mode"
         const val KEY_DYNAMIC_COLOR = "dynamic_color"

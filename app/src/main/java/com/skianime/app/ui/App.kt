@@ -81,7 +81,7 @@ private val destinations = listOf(
 )
 
 @Composable
-fun SkianimeRoot(container: AppContainer, initialAnimeId: Int = 0) {
+fun SkianimeRoot(container: AppContainer, initialAnimeId: Int = 0, accountCallback: Int = 0) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val route = backStackEntry?.destination?.route
@@ -106,6 +106,10 @@ fun SkianimeRoot(container: AppContainer, initialAnimeId: Int = 0) {
 
     LaunchedEffect(initialAnimeId) {
         if (initialAnimeId > 0) navController.navigate("detail/$initialAnimeId")
+    }
+
+    LaunchedEffect(accountCallback) {
+        if (accountCallback > 0) navigateTo("settings")
     }
 
     LaunchedEffect(Unit) {

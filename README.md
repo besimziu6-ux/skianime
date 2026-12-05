@@ -38,7 +38,7 @@ Episode playback and downloads first resolve sources through `https://api.banime
 - Automatic fallback to the next source when playback errors or never starts
 - Update checks against GitHub releases, with download and install from Settings
 - Continue watching, resume position, playback speed, and next episode
-- Track a title on AniList or MyAnimeList
+- Connect AniList or MyAnimeList through browser sign-in, then track a title on your own account
 - New episode notifications for shows on your AniList watching list
 - Material 3 UI with light, dark, and system theme modes, plus Material You dynamic color on Android 12+
 - Artwork cards, a rose accent palette, and grouped Settings with optional account help
@@ -70,16 +70,28 @@ GitHub Actions builds the signed release APK on pushes to `main`. Download it fr
 
 ## Accounts
 
-Both services are optional. Add a token in the Settings tab and the app checks it against the API.
+Both services are optional. In Settings, choose "Connect AniList" or "Connect MyAnimeList", sign into the service in your browser, and approve access. The browser returns to Skianime automatically. Users do not need to create an API application or copy tokens.
 
-- AniList: create a client at https://anilist.co/settings/developer, complete the OAuth flow, paste the access token.
-- MyAnimeList: create an app at https://myanimelist.net/apiconfig, complete the OAuth flow, paste the access token. MAL tokens expire after roughly a month.
+The Android application registrations use these public Client IDs and callbacks:
 
-Tracking uses the service you pick in the "Add to list" dialog. AniList entries use the AniList id. MAL entries use the `idMal` field returned by AniList, so the title needs a MAL mapping.
+| Service | Client ID | Redirect URI |
+| --- | --- | --- |
+| AniList | `59042` | `com.skianime.app://oauth/anilist` |
+| MyAnimeList | `8b0acabb56e33ac1c5c7490345939b0f` | `com.skianime.app://oauth/mal` |
+
+AniList uses its mobile implicit flow. MAL uses an authorization code with a fresh PKCE verifier; MAL currently supports only the `plain` challenge method. Neither flow includes a client secret. Callbacks require the exact registered scheme, host, and path, plus matching single-use state from a request started within 15 minutes. Pending requests survive process restarts.
+
+Account tokens and pending sign-in credentials are encrypted with AES-GCM using a device-bound Android Keystore key and saved outside Android backups. Existing manually entered tokens migrate from general settings and their plaintext copies are removed. Disconnect removes the saved account from the device; access can also be revoked in the service's account settings. A pending sign-in or refresh cannot restore a disconnected account.
+
+AniList requires reconnecting when its token expires. MAL renews tokens automatically before expiry or after one unauthorized response and saves rotated refresh tokens. If renewal fails, reconnect in Settings. Public AniList browsing does not send an account token, so an expired connection does not block discovery.
+
+Manual token entry remains under "Manual token entry / TV help" for devices without a browser. These tokens are verified before replacing an existing connection. A manually entered MAL access token has no refresh token and cannot renew automatically.
+
+Tracking uses the service you pick in the "Add to list" dialog. AniList entries use the AniList id. MAL entries use the `idMal` field returned by AniList, so the title needs a MAL mapping. Changing list status preserves the service's watched progress. Selecting Completed sends the total episode count only when it is known.
 
 ## Playback
 
-The app sends anime metadata, episode number, requested audio, quality, and excluded providers to `POST https://api.banime.top/api/v1/resolve`. It maps the returned direct HLS or progressive media URL, provider page, and subtitles into ExoPlayer playback or the episode downloader. Requests use `User-Agent: ski-animeapp/1.1` without a bearer token. A server lookup has an 18-second deadline, and returned audio must match the request.
+The app sends anime metadata, episode number, requested audio, quality, and excluded providers to `POST https://api.banime.top/api/v1/resolve`. Automatic quality is sent as `null`; explicit choices such as `720p` remain strings. It maps the returned direct HLS or progressive media URL, provider page, and subtitles into ExoPlayer playback or the episode downloader. Requests use `User-Agent: ski-animeapp/1.1` without a bearer token. A server lookup has an 18-second deadline, and returned audio must match the request.
 
 The app reads `GET /api/v1/providers` and caches the catalog for one minute. Automatic lookup tries implemented providers for the requested audio, with two concurrent requests and a seven-second deadline per provider. Every resolve request sends an explicit `providerId`; failed server providers are sent as `excludeProviderIds`. The source picker uses the same catalog and can pin one provider. New server providers appear without an app update, and source checks run at most two at a time.
 
@@ -154,7 +166,7 @@ app/src/main/java/com/skianime/app/
 - [x] New episode notifications
 - [x] Catalogue and airing calendar
 - [x] Continue watching and episode progress
-- [ ] In-app OAuth flows
+- [x] Browser OAuth flows for AniList and MyAnimeList
 - [ ] AniCrush fallback
 - [ ] Tablet layout
 

@@ -104,7 +104,7 @@ class SourceProxyApi(private val client: OkHttpClient, baseUrl: String = SOURCE_
                 ),
                 episode = episode,
                 audio = audio.name.lowercase(),
-                quality = quality ?: "auto",
+                quality = quality?.takeUnless { it.equals("auto", ignoreCase = true) },
                 providerId = providerId,
                 excludeProviderIds = excludeProviderIds.toList()
             )
@@ -226,7 +226,7 @@ private data class ResolveRequest(
     val anime: ResolveAnime,
     val episode: Int,
     val audio: String,
-    val quality: String,
+    val quality: String?,
     val providerId: String?,
     val excludeProviderIds: List<String>
 )

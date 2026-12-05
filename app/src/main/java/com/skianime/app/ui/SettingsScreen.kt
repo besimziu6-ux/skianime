@@ -22,7 +22,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -37,13 +36,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skianime.app.AppContainer
@@ -53,7 +49,6 @@ import com.skianime.app.data.DownloadState
 import com.skianime.app.data.EpisodeDownloads
 import com.skianime.app.data.InstallResult
 import com.skianime.app.data.ThemeMode
-import com.skianime.app.data.TrackService
 import com.skianime.app.data.UpdateInfo
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -63,10 +58,6 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(container: AppContainer, onOfflinePlay: (String) -> Unit = {}) {
-    val savedAniList by container.settings.anilistToken.collectAsStateWithLifecycle()
-    val savedMal by container.settings.malToken.collectAsStateWithLifecycle()
-    val anilistUser by container.settings.anilistUser.collectAsStateWithLifecycle()
-    val malUser by container.settings.malUser.collectAsStateWithLifecycle()
     val notificationsEnabled by container.settings.notificationsEnabled.collectAsStateWithLifecycle()
     val themeMode by container.settings.themeMode.collectAsStateWithLifecycle()
     val dynamicColor by container.settings.dynamicColor.collectAsStateWithLifecycle()
@@ -76,10 +67,6 @@ fun SettingsScreen(container: AppContainer, onOfflinePlay: (String) -> Unit = {}
     val downloadFolderUri by container.settings.downloadFolderUri.collectAsStateWithLifecycle()
     val downloads by container.downloads.entries.collectAsStateWithLifecycle()
 
-    var anilistInput by remember(savedAniList) { mutableStateOf(savedAniList) }
-    var malInput by remember(savedMal) { mutableStateOf(savedMal) }
-    var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf<String?>(null) }
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
     var updateFile by remember { mutableStateOf<File?>(null) }
     var updateStatus by remember { mutableStateOf<String?>(null) }
@@ -87,10 +74,8 @@ fun SettingsScreen(container: AppContainer, onOfflinePlay: (String) -> Unit = {}
     var updateDownloading by remember { mutableStateOf(false) }
     var updateProgress by remember { mutableIntStateOf(0) }
     var backupStatus by remember { mutableStateOf<String?>(null) }
-    var showTokenHelp by rememberSaveable { mutableStateOf(false) }
     var crashReport by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
 
     val exportBackup = rememberLauncherForActivityResult(
@@ -241,116 +226,7 @@ fun SettingsScreen(container: AppContainer, onOfflinePlay: (String) -> Unit = {}
                 )
             }
 
-            SettingsSection("Accounts") {
-                Text(
-                    "AniList and MyAnimeList tokens are stored on this device.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                OutlinedTextField(
-                    value = anilistInput,
-                    onValueChange = { anilistInput = it },
-                    label = { Text("AniList access token") },
-                    supportingText = {
-                        if (anilistUser.isNotBlank()) Text("Connected as $anilistUser")
-                    },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = malInput,
-                    onValueChange = { malInput = it },
-                    label = { Text("MyAnimeList access token") },
-                    supportingText = {
-                        if (malUser.isNotBlank()) Text("Connected as $malUser")
-                    },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Button(
-                    onClick = {
-                        container.settings.setAnilistToken(anilistInput.trim())
-                        container.settings.setMalToken(malInput.trim())
-                        scope.launch {
-                            busy = true
-                            val lines = mutableListOf<String>()
-
-                            if (anilistInput.isNotBlank()) {
-                                runCatching { container.repo.validate(TrackService.ANILIST) }
-                                    .onSuccess {
-                                        container.settings.setAnilistUser(it)
-                                        lines += "AniList connected as $it"
-                                    }
-                                    .onFailure { lines += "AniList: ${it.message}" }
-                            } else {
-                                container.settings.setAnilistUser("")
-                            }
-
-                            if (malInput.isNotBlank()) {
-                                runCatching { container.repo.validate(TrackService.MAL) }
-                                    .onSuccess {
-                                        container.settings.setMalUser(it)
-                                        lines += "MAL connected as $it"
-                                    }
-                                    .onFailure { lines += "MAL: ${it.message}" }
-                            } else {
-                                container.settings.setMalUser("")
-                            }
-
-                            status = lines.joinToString("\n").ifBlank { "Nothing to check" }
-                            busy = false
-                        }
-                    },
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    if (busy) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text(if (busy) "Checking" else "Save tokens")
-                }
-
-                status?.let {
-                    Text(
-                        it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                TextButton(onClick = { showTokenHelp = !showTokenHelp }) {
-                    Text(if (showTokenHelp) "Hide connection help" else "How do I connect an account?")
-                }
-                if (showTokenHelp) {
-                    Text(
-                        "AniList: open the developer settings, create a client, complete the OAuth flow, then paste the access token here.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    TextButton(onClick = { uriHandler.openUri("https://anilist.co/settings/developer") }) {
-                        Text("Open AniList developer settings")
-                    }
-
-                    Text(
-                        "MyAnimeList: create an app at myanimelist.net/apiconfig, complete the OAuth flow, then paste the access token. Tokens expire after about a month.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    TextButton(onClick = { uriHandler.openUri("https://myanimelist.net/apiconfig") }) {
-                        Text("Open MAL API settings")
-                    }
-                }
-            }
+            AccountsSection(container)
 
             SettingsSection("Downloads") {
                 Text(

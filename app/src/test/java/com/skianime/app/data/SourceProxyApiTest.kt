@@ -5,6 +5,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -115,6 +116,16 @@ class SourceProxyApiTest {
         assertEquals("proxy:anizone", source.provider)
         assertEquals(listOf("720p", "480p"), source.qualities)
         assertEquals("English", source.subtitles.single().label)
+    }
+
+    @Test
+    fun sendsNullForAutomaticQualityAcceptedByTheSourceServer() = runBlocking {
+        for (quality in listOf(null, "auto")) {
+            server.enqueue(MockResponse().setBody(streamResponse()))
+            api.sources(anime, 1, AudioPreference.SUB, quality, "anizone")
+            val payload = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+            assertEquals(JsonNull, payload["quality"])
+        }
     }
 
     @Test

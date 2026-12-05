@@ -42,7 +42,7 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Run source lookup regression tests
+      - name: Run regression tests
         run: ./gradlew :app:testReleaseUnitTest --no-daemon --stacktrace
 
       - name: Upload test reports
@@ -80,6 +80,12 @@ jobs:
             echo "The APK is missing its Android TV launcher entry."
             exit 1
           fi
+          for CALLBACK in com.skianime.app /anilist /mal; do
+            if ! grep -Fq "$CALLBACK" "$RUNNER_TEMP/apk-manifest.txt"; then
+              echo "The APK is missing an account callback: $CALLBACK"
+              exit 1
+            fi
+          done
           sha256sum "$APK"
 
       - name: Upload APK
@@ -104,8 +110,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.name }}
-          name: Skianime v${{ steps.version.outputs.name }} - Playback reliability
+          name: Skianime v${{ steps.version.outputs.name }} - AniList and MAL sign-in
           target_commitish: ${{ github.sha }}
-          generate_release_notes: true
+          body_path: .github/release-notes.md
           fail_on_unmatched_files: true
           files: app/build/outputs/apk/release/app-release.apk

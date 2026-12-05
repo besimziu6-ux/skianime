@@ -24,6 +24,8 @@ import com.skianime.app.data.AnimeRepository
 import com.skianime.app.data.EpisodeNotifier
 import com.skianime.app.data.DownloadStore
 import com.skianime.app.data.MalApi
+import com.skianime.app.data.MalTokenClient
+import com.skianime.app.data.AccountOAuth
 import com.skianime.app.data.NewEpisodeWorker
 import com.skianime.app.data.OneTwoThreeAnimeProvider
 import com.skianime.app.data.SettingsStore
@@ -100,7 +102,9 @@ class AppContainer(private val context: Context) {
         .build()
 
     private val anilist = AniListApi(client, settings)
-    private val mal = MalApi(client, settings)
+    private val malTokens = MalTokenClient(client)
+    private val mal = MalApi(client, settings, malTokens)
+    val accounts = AccountOAuth(settings.accounts, anilist, mal, malTokens)
     private val anizone = AniZoneProvider(sourceClient)
     private val anihq = AniHqProvider(sourceClient)
     private val anilight = AniLightProvider(sourceClient)

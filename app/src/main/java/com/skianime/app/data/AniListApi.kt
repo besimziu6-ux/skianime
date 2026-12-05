@@ -20,7 +20,8 @@ import java.util.Calendar
 
 class AniListApi(
     private val client: OkHttpClient,
-    private val settings: SettingsStore
+    private val settings: SettingsStore,
+    private val endpoint: String = "https://graphql.anilist.co"
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -93,28 +94,29 @@ class AniListApi(
         media.toAnime()
     }
 
-    suspend fun saveEntry(mediaId: Int, status: TrackStatus, progress: Int) =
+    suspend fun saveEntry(mediaId: Int, status: TrackStatus, progress: Int? = null) =
         withContext(Dispatchers.IO) {
             val body = buildJsonObject {
-                put("query", SAVE_ENTRY_QUERY)
+                put("query", if (progress == null) SAVE_STATUS_QUERY else SAVE_ENTRY_QUERY)
                 put("variables", buildJsonObject {
                     put("mediaId", mediaId)
                     put("status", status.anilist)
-                    put("progress", progress)
+                    progress?.let { put("progress", it) }
                 })
             }
-            post(body)
+            post(body, requireToken())
             Unit
         }
 
-    suspend fun viewerName(): String = withContext(Dispatchers.IO) {
+    suspend fun viewerName(token: String = requireToken()): String = withContext(Dispatchers.IO) {
         val body = buildJsonObject { put("query", VIEWER_QUERY) }
-        post(body).data?.viewer?.name ?: "AniList user"
+        post(body, token).data?.viewer?.name?.takeIf { it.isNotBlank() }
+            ?: throw IOException("AniList did not identify the connected account.")
     }
 
     suspend fun viewerId(): Int = withContext(Dispatchers.IO) {
         val body = buildJsonObject { put("query", VIEWER_ID_QUERY) }
-        post(body).data?.viewer?.id ?: throw IOException("Not signed in to AniList")
+        post(body, requireToken()).data?.viewer?.id ?: throw IOException("Connect AniList in Settings.")
     }
 
     suspend fun trackedAiring(): List<TrackedAnime> = withContext(Dispatchers.IO) {
@@ -123,7 +125,7 @@ class AniListApi(
             put("query", TRACKED_QUERY)
             put("variables", buildJsonObject { put("userId", userId) })
         }
-        post(body).data?.page?.mediaList.orEmpty().mapNotNull { entry ->
+        post(body, requireToken()).data?.page?.mediaList.orEmpty().mapNotNull { entry ->
             val media = entry.media ?: return@mapNotNull null
             TrackedAnime(
                 mediaId = media.id,
@@ -138,7 +140,7 @@ class AniListApi(
         }
     }
 
-    private fun requestPage(query: String, variables: JsonObject): List<Anime> {
+    private suspend fun requestPage(query: String, variables: JsonObject): List<Anime> {
         val body = buildJsonObject {
             put("query", query)
             put("variables", variables)
@@ -146,25 +148,33 @@ class AniListApi(
         return post(body).data?.page?.media.orEmpty().map { it.toAnime() }
     }
 
-    private fun post(payload: JsonObject): AniListResponse {
-        val token = settings.anilistToken.value
+    private suspend fun post(payload: JsonObject, token: String = ""): AniListResponse = withSourceRequests {
         val request = Request.Builder()
-            .url(ENDPOINT)
+            .url(endpoint)
             .post(payload.toString().toRequestBody(JSON_TYPE))
             .header("Accept", "application/json")
             .apply { if (token.isNotBlank()) header("Authorization", "Bearer $token") }
             .build()
 
-        client.newCall(request).execute().use { response ->
-            val text = response.body?.string().orEmpty()
+        client.newCall(request).executeSource().use { response ->
+            val text = response.sourceText()
             if (!response.isSuccessful) {
-                throw IOException("AniList ${response.code}: ${text.take(200)}")
+                throw AccountHttpException("AniList", response.code)
             }
             val parsed = json.decodeFromString<AniListResponse>(text)
             val error = parsed.errors?.firstOrNull()?.message
             if (error != null) throw IOException(error)
-            return parsed
+            parsed
         }
+    }
+
+    private fun requireToken(): String {
+        val session = settings.accounts.session(TrackService.ANILIST)
+            ?: throw IOException("Connect AniList in Settings.")
+        if (session.expiresAt > 0 && session.expiresAt <= System.currentTimeMillis()) {
+            throw IOException("AniList session expired. Reconnect in Settings.")
+        }
+        return session.accessToken
     }
 
     private fun currentSeason(): Pair<String, Int> {
@@ -180,7 +190,6 @@ class AniListApi(
     }
 
     private companion object {
-        const val ENDPOINT = "https://graphql.anilist.co"
         val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
 
         const val MEDIA_FIELDS = """
@@ -292,6 +301,16 @@ class AniListApi(
         const val SAVE_ENTRY_QUERY = """
             mutation (${'$'}mediaId: Int, ${'$'}status: MediaListStatus, ${'$'}progress: Int) {
               SaveMediaListEntry(mediaId: ${'$'}mediaId, status: ${'$'}status, progress: ${'$'}progress) {
+                id
+                status
+                progress
+              }
+            }
+        """
+
+        const val SAVE_STATUS_QUERY = """
+            mutation (${'$'}mediaId: Int, ${'$'}status: MediaListStatus) {
+              SaveMediaListEntry(mediaId: ${'$'}mediaId, status: ${'$'}status) {
                 id
                 status
                 progress

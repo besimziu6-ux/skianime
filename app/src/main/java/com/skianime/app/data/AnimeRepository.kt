@@ -274,21 +274,20 @@ class AnimeRepository(
     }
 
     suspend fun track(anime: Anime, service: TrackService, status: TrackStatus) {
+        val progress = trackingProgress(anime, status)
         when (service) {
             TrackService.ANILIST -> {
                 if (settings.anilistToken.value.isBlank()) {
-                    error("Add an AniList token in Settings")
+                    error("Connect AniList in Settings")
                 }
-                val progress = if (status == TrackStatus.COMPLETED) anime.episodes ?: 0 else 0
                 anilist.saveEntry(anime.id, status, progress)
             }
 
             TrackService.MAL -> {
                 if (settings.malToken.value.isBlank()) {
-                    error("Add a MyAnimeList token in Settings")
+                    error("Connect MyAnimeList in Settings")
                 }
                 val malId = anime.idMal ?: error("This title has no MyAnimeList id")
-                val progress = if (status == TrackStatus.COMPLETED) anime.episodes ?: 0 else 0
                 mal.update(malId, status, progress)
             }
         }
@@ -299,6 +298,9 @@ class AnimeRepository(
         TrackService.MAL -> mal.viewerName()
     }
 }
+
+internal fun trackingProgress(anime: Anime, status: TrackStatus): Int? =
+    if (status == TrackStatus.COMPLETED) anime.episodes?.takeIf { it > 0 } else null
 
 private data class ProviderSpec(
     val id: String,

@@ -641,7 +641,7 @@ private fun TrackDialog(
                 }
                 if (!hasAniList && !hasMal) {
                     Text(
-                        "Add a token in Settings first.",
+                        "Connect an account in Settings first.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
